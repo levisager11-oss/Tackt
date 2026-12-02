@@ -1,0 +1,248 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, test } from "vitest";
+import { ACHIEVEMENTS } from "../src/achievements";
+import { Bot } from "../src/sim/bot";
+import { Game } from "../src/sim/game";
+import { CARDS, COUNTRIES, DAILY_DAYS, DAY, STEP, TWISTS } from "../src/sim/rules";
+import { loadMap, play } from "./helpers";
+
+const id = (g: Game, name: string) => g.s.stations.find((x) => x.name === name)!.id;
+const fresh = (c = "ch", o: Partial<{ mode: any; difficulty: any; seed: number; twist: string }> = {}) =>
+  new Game(loadMap(c), undefined, { mode: "endless", difficulty: "normal", seed: 7, ...o });
+const openAll = (g: Game) => { for (const st of g.s.stations) st.open = true; g.rebuild(); };
+
+describe("maps", () => {
+  test.each(COUNTRIES.map((c) => c.id))("%s has its start stations, enough places and no two on top of each other", (c) => {
+    const m = loadMap(c);
+    const def = COUNTRIES.find((x) => x.id === c)!;
+    for (const name of m.start) expect(m.stations.some((s) => s.name === name)).toBe(true);
+    expect(new Set(m.start.map((n) => m.stations.find((s) => s.name === n)!.kind)).size).toBeGreaterThanOrEqual(2);
+    expect(m.stations.length).toBeGreaterThanOrEqual(def.maxStations);
+    expect(m.stations.filter((s) => s.kind === "capital").length).toBe(1);
+    for (const a of m.stations) for (const b of m.stations) if (a !== b) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(30);
+    expect(new Set(m.stations.map((s) => s.name)).size).toBe(m.stations.length);
+  });
+});
+
+describe("rules of building", () => {
+  test("a line needs open stations and calls at each once", () => {
+    const g = fresh();
+    const z = id(g, "Zurich"), o = id(g, "Olten"), l = id(g, "Lucerne");
+    expect(g.setLine(0, [z, id(g, "Geneva")]).ok).toBe(false); // not open yet
+    expect(g.setLine(0, [z, o, z, l]).ok).toBe(false);
+    expect(g.setLine(0, [z]).ok).toBe(false);
+    expect(g.setLine(0, [z, o, l]).ok).toBe(true);
+    expect(g.s.segments.length).toBe(2);
+    expect(g.setLine(0, [z, o, l, z]).ok).toBe(true); // a circle
+    expect(g.isLoop(g.s.lines[0])).toBe(true);
+    expect(g.setLine(0, []).ok).toBe(true);
+    expect(g.s.segments.length).toBe(0); // plain track goes when no line uses it
+  });
+
+  test("steep track is for railcars; other trains need a tunnel", () => {
+    const g = fresh();
+    openAll(g);
+    g.s.money = 5000; g.s.unlocked.railcar = true;
+    const chur = id(g, "Chur"), davos = id(g, "Davos");
+    expect(g.setLine(0, [chur, davos]).ok).toBe(true);
+    expect(g.lineSteep(g.s.lines[0])).toBe(true);
+    expect(g.addTrain(0, "regio").ok).toBe(false);
+    expect(g.addTrain(0, "railcar").ok).toBe(true);
+    // A line that already runs Regio trains can only go up with a tunnel.
+    const z = id(g, "Zurich"), o = id(g, "Olten"), and = id(g, "Andermatt"), luc = id(g, "Lucerne");
+    g.setLine(1, [z, o, luc]); g.addTrain(1, "regio");
+    const plain = g.setLine(1, [z, o, luc, and]);
+    expect(plain.ok).toBe(false); expect(plain.needTunnel).toBe(true);
+    const before = g.s.money;
+    expect(g.setLine(1, [z, o, luc, and], true).ok).toBe(true);
+    expect(g.s.money).toBeLessThan(before);
+    expect(g.lineSteep(g.s.lines[1])).toBe(false);
+  });
+
+  test("water needs a bridge, which costs money and stays", () => {
+    const g = fresh("nl");
+    openAll(g);
+    g.s.money = 0;
+    const texel = id(g, "Texel"), alk = id(g, "Alkmaar");
+    expect(g.setLine(0, [alk, texel]).ok).toBe(false);
+    g.s.money = 5000;
+    const r = g.setLine(0, [alk, texel]);
+    expect(r.ok).toBe(true); expect(r.cost).toBeGreaterThan(0);
+    g.setLine(0, []);
+    expect(g.s.segments.length).toBe(1); // the bridge stays
+    const m = g.s.money;
+    expect(g.demolish(g.s.segments[0].id, "track").ok).toBe(true);
+    expect(g.s.money).toBeGreaterThan(m); // half comes back
+  });
+
+  test("double track, wagons, hubs and lines cost what they say", () => {
+    const g = fresh();
+    const z = id(g, "Zurich"), o = id(g, "Olten");
+    g.setLine(0, [z, o]);
+    const seg = g.s.segments[0];
+    let m = g.s.money;
+    const pd = g.price("double", seg);
+    expect(g.upgrade(seg.id, "double").ok).toBe(true);
+    expect(g.s.money).toBe(m - pd);
+    expect(g.addTrain(0, "regio").ok).toBe(true); // from the depot: free
+    expect(g.s.money).toBe(m - pd);
+    m = g.s.money;
+    expect(g.addWagon(g.s.trains[0].id).ok).toBe(true);
+    expect(g.s.money).toBe(m - g.price("wagon"));
+    g.s.money = 10;
+    expect(g.buyLine().ok).toBe(false);
+    expect(g.makeHub(o).ok).toBe(false);
+    g.s.money = 1000;
+    expect(g.makeHub(o).ok).toBe(true);
+    expect(g.isHub(g.s.stations[o])).toBe(true);
+    expect(g.buyLine().ok).toBe(true);
+    expect(g.s.lines.length).toBe(4);
+  });
+
+  test("undo: loading a snapshot puts everything back", () => {
+    const g = fresh();
+    const z = id(g, "Zurich"), o = id(g, "Olten"), l = id(g, "Lucerne");
+    g.setLine(0, [z, o]);
+    const snap = g.snapshot();
+    g.setLine(0, [z, o, l]); g.addTrain(0, "regio"); g.upgrade(g.s.segments[0].id, "double");
+    g.load(snap);
+    expect(JSON.stringify(g.snapshot())).toBe(JSON.stringify(snap));
+    expect(g.paths.size).toBe(1);
+  });
+});
+
+describe("rules of running", () => {
+  test("travellers reach the kind of place they want, changing trains on the way", () => {
+    const g = fresh();
+    const z = id(g, "Zurich"), o = id(g, "Olten"), l = id(g, "Lucerne");
+    g.setLine(0, [z, o]); g.setLine(1, [o, l]);
+    g.addTrain(0, "regio"); g.addTrain(1, "regio");
+    g.s.nextStationAt = 1e9;
+    for (let i = 0; i < 30 * 240; i++) { g.step(STEP); g.s.events.length = 0; }
+    expect(g.s.stats.delivered).toBeGreaterThan(15);
+    expect(g.punctuality()).toBeGreaterThan(0.8);
+  });
+
+  test("on single track only one direction runs at a time; on double track both do", () => {
+    for (const double of [false, true]) {
+      const g = fresh();
+      const z = id(g, "Zurich"), o = id(g, "Olten");
+      g.s.depot.regio = 6; g.s.nextStationAt = 1e9;
+      g.setLine(0, [z, o]);
+      if (double) { g.s.money = 9999; g.upgrade(g.s.segments[0].id, "double"); }
+      for (let i = 0; i < 4; i++) g.addTrain(0, "regio");
+      let both = 0;
+      for (let i = 0; i < 30 * 200; i++) {
+        g.step(STEP); g.s.events.length = 0;
+        const run = g.s.trains.filter((t) => t.state === "run");
+        if (new Set(run.map((t) => t.from)).size > 1) both++;
+      }
+      double ? expect(both).toBeGreaterThan(0) : expect(both).toBe(0);
+    }
+  });
+
+  test("trains keep their distance and nobody waits for ever, even at crossings", () => {
+    const g = play("nl", { seed: 5 }, 14 * 60);
+    expect(g.s.t).toBeGreaterThan(200);
+    const again = new Game(loadMap("nl"), undefined, { mode: "endless", difficulty: "normal", seed: 5 });
+    const bot = new Bot(again);
+    let longest = 0;
+    while (!again.s.over && again.s.t < 12 * 60) {
+      bot.act(); again.step(STEP); again.s.events.length = 0;
+      for (const t of again.s.trains) {
+        if (t.state === "wait") longest = Math.max(longest, again.s.t - t.waitSince);
+        expect(Number.isFinite(t.pos)).toBe(true);
+        expect(t.stuck).toBeLessThan(40);
+      }
+      const groups = new Map<string, typeof again.s.trains>();
+      for (const t of again.s.trains) if (t.state === "run") { const k = t.seg + ":" + t.from; groups.set(k, [...(groups.get(k) ?? []), t]); }
+      for (const list of groups.values()) {
+        const sorted = list.slice().sort((a, b) => a.pos - b.pos);
+        for (let i = 1; i < sorted.length; i++) expect(sorted[i].pos - again.trainLen(sorted[i]) - sorted[i - 1].pos).toBeGreaterThan(-1.5);
+      }
+    }
+    expect(longest).toBeLessThan(90);
+  });
+
+  test("the same seed gives the same round", () => {
+    const a = play("it", { seed: 11 }, 6 * 60), b = play("it", { seed: 11 }, 6 * 60);
+    expect(JSON.stringify(a.s)).toBe(JSON.stringify(b.s));
+    const c = play("it", { seed: 12 }, 6 * 60);
+    expect(JSON.stringify(c.s)).not.toBe(JSON.stringify(a.s));
+  });
+
+  test("a saved round carries on exactly where it was", () => {
+    const g = play("gb", { seed: 3 }, 5 * 60);
+    const copy = new Game(loadMap("gb"), JSON.parse(JSON.stringify(g.s)));
+    for (const x of [g, copy]) for (let i = 0; i < 30 * 60; i++) { if (x.s.offer) x.pick(0); x.step(STEP); x.s.events.length = 0; }
+    expect(JSON.stringify(copy.s)).toBe(JSON.stringify(g.s));
+  });
+
+  test("satisfaction ends a round when nobody is carried, but not in free build", () => {
+    const g = fresh();
+    let n = 0;
+    while (!g.s.over && n++ < 30 * 60 * 30) { if (g.s.offer) g.pick(0); g.step(STEP); g.s.events.length = 0; }
+    expect(g.s.over).toBe(true);
+    expect(g.s.satisfaction).toBe(0);
+    const f = fresh("ch", { mode: "free" });
+    for (let i = 0; i < 30 * 60 * 6; i++) f.step(STEP);
+    expect(f.s.over).toBe(false);
+    expect(f.s.satisfaction).toBe(100);
+    expect(f.price("hsr")).toBe(0);
+  });
+
+  test("the campaign gives stars at its targets and ends at three", () => {
+    const g = play("ch", { seed: 1, mode: "campaign", difficulty: "easy" }, 60 * 60);
+    expect(g.s.won).toBeGreaterThanOrEqual(1);
+    if (g.s.won === 3) expect(g.s.stats.delivered).toBeGreaterThanOrEqual(COUNTRIES[0].target[2]);
+  });
+
+  test("the daily challenge lasts its days and every twist works", () => {
+    for (const tw of TWISTS) {
+      const g = play("fr", { seed: 99, mode: "daily", twist: tw.id }, 60 * 60);
+      expect(g.s.over).toBe(true);
+      expect(g.s.t).toBeLessThanOrEqual(DAILY_DAYS * DAY + 1);
+    }
+    const g = fresh("ch", { twist: "regio-only" });
+    expect(g.s.unlocked.express).toBe(false);
+    const t = fresh("ch", { twist: "single-track" });
+    t.setLine(0, [id(t, "Zurich"), id(t, "Olten")]);
+    expect(t.upgrade(t.s.segments[0].id, "double").ok).toBe(false);
+  });
+
+  test("every card can be picked", () => {
+    for (const c of CARDS) {
+      const g = fresh();
+      g.s.offer = [c.id];
+      expect(g.pick(0).ok).toBe(true);
+      expect(g.s.offer).toBe(null);
+    }
+  });
+});
+
+describe("every country plays", () => {
+  test.each(COUNTRIES.map((c) => c.id))("%s: the computer player gets through ten minutes on Easy", (c) => {
+    const g = play(c, { seed: 4, difficulty: "easy" }, 10 * 60);
+    expect(g.s.stats.delivered).toBeGreaterThan(60);
+  });
+});
+
+describe("Toki", () => {
+  const toki = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "toki.json"), "utf8"));
+  test("toki.json lists the same achievements as the game", () => {
+    expect(toki.achievements.map((a: any) => a.id)).toEqual(ACHIEVEMENTS.map((a) => a.id));
+    for (const a of toki.achievements) {
+      expect(a.id).toMatch(/^[a-z0-9._-]{1,32}$/);
+      expect(a.name.length).toBeLessThanOrEqual(40); expect(a.name_de.length).toBeLessThanOrEqual(40);
+      expect(a.description.length).toBeLessThanOrEqual(120); expect(a.description_de.length).toBeLessThanOrEqual(120);
+      expect(a.description_de).not.toContain("ß");
+    }
+    expect(toki.achievements.length).toBeLessThanOrEqual(30);
+  });
+  test("toki.json has a list for every region and the daily challenge", () => {
+    const ids = toki.boards.map((b: any) => b.id).filter(Boolean);
+    expect(new Set(ids)).toEqual(new Set([...new Set(COUNTRIES.map((c) => c.region)), "daily"]));
+    expect(ids.length).toBeLessThanOrEqual(10);
+  });
+});

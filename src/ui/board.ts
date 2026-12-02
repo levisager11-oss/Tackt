@@ -1,0 +1,130 @@
+// The start screen: a departure board with the countries as trains.
+
+import { ACHIEVEMENTS } from "../achievements";
+import { sound } from "../audio/sound";
+import { COUNTRIES, DAILY_DAYS, DIFF, REGION_NAME, TWISTS, type Country } from "../sim/rules";
+import type { Difficulty, Mode } from "../sim/types";
+import { getProfile, isOpen, loadRun, saveProfile, saveRun, today, totalScore, totalStars } from "../store";
+import { ICON, el, esc, num } from "./dom";
+import { helpHtml } from "./help";
+
+export interface Start { country: string; mode: Mode; difficulty: Difficulty; seed: number; twist?: string; resume?: boolean }
+
+function hash(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+
+/** Today's challenge: the same country, rule and map for everyone. */
+export function daily(day = today()): { country: Country; twist: (typeof TWISTS)[number]; seed: number } {
+  const h = hash("tackt-" + day);
+  return { country: COUNTRIES[h % COUNTRIES.length], twist: TWISTS[(h >>> 8) % TWISTS.length], seed: h };
+}
+
+export class Board {
+  root = el("div", "board");
+  private tab: Mode = "campaign";
+  private timer = 0;
+  private modal: HTMLElement | null = null;
+
+  constructor(private onStart: (s: Start) => void) {
+    this.root.addEventListener("click", (e) => this.click(e));
+    this.draw();
+    this.timer = window.setInterval(() => { const c = this.root.querySelector(".bclock"); if (c) c.textContent = this.clock(); }, 10000);
+  }
+
+  destroy() { clearInterval(this.timer); this.root.remove(); }
+
+  private clock() { const d = new Date(); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; }
+
+  private draw() {
+    const p = getProfile(), run = loadRun();
+    const diff = p.settings.difficulty;
+    const stars = totalStars(p);
+    const flap = (s: string, i: number) => `<span class="flap" style="animation-delay:${i * 45}ms">${s}</span>`;
+    const starsHtml = (n: number) => `${"★".repeat(n)}<i>${"★".repeat(3 - n)}</i>`;
+    let rows = "";
+    const d0 = new Date();
+    const dep = (i: number) => { const d = new Date(d0.getTime() + (3 + i * 7) * 60000); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+    if (this.tab === "daily") {
+      const d = daily();
+      const best = p.daily[today()] ?? 0;
+      rows += `<button class="brow go" data-act="daily"><span class="t">${flap(dep(0), 0)}</span><span class="d">${flap(esc(d.country.name), 0)}<small>Today: ${esc(d.twist.name)}. ${esc(d.twist.text)}</small></span><span class="r">${DAILY_DAYS} days · same for everyone<br>Play as often as you like</span><span class="s"></span><span class="p">${best ? num(best) : "–"}</span></button>`;
+      rows += `<div class="brow locked" style="pointer-events:none"><span class="t"></span><span class="d" style="white-space:normal"><small>A new challenge every day at midnight UTC. You have played on ${p.dailyDays.length} ${p.dailyDays.length === 1 ? "day" : "days"}.</small></span><span class="r"></span><span class="s"></span><span class="p"></span></div>`;
+    } else {
+      COUNTRIES.forEach((c, i) => {
+        const open = this.tab === "free" || isOpen(c.id, p);
+        const st = p.stars[c.id] ?? 0;
+        const best = p.best[c.id] ?? 0;
+        const remark = !open ? `Opens at ${c.needs} ★<br>You have ${stars}` : `<b>${esc(c.rule)}</b><br>${esc(c.ruleText)}`;
+        const last = this.tab === "campaign" ? `<span class="s">${open ? starsHtml(st) : ""}</span><span class="p">${open ? num(c.target[Math.min(2, st)]) : ""}</span>`
+          : this.tab === "endless" ? `<span class="s">${open ? starsHtml(st) : ""}</span><span class="p">${best ? num(best) : "–"}</span>` : `<span class="s"></span><span class="p">∞</span>`;
+        rows += `<button class="brow${open ? "" : " locked"}" data-act="${open ? "go" : "locked"}" data-id="${c.id}"><span class="t">${flap(open ? dep(i) : "--:--", i)}</span><span class="d">${flap(esc(c.name), i)}<small>${open ? esc(REGION_NAME[c.region]) + " · " + esc(c.rule) : `Opens at ${c.needs} ★`}</small></span><span class="r">${remark}</span>${last}</button>`;
+      });
+    }
+    const head = this.tab === "campaign" ? ["Dep.", "Destination", "Remarks", "Stars", "Next goal"] : this.tab === "endless" ? ["Dep.", "Destination", "Remarks", "Stars", "Best"] : this.tab === "daily" ? ["Dep.", "Destination", "Remarks", "", "Best today"] : ["Dep.", "Destination", "Remarks", "", "Budget"];
+    const modeName: Record<Mode, string> = { campaign: "Campaign", endless: "Endless", daily: "Daily challenge", free: "Free build" };
+    this.root.innerHTML = `
+      <header><div class="logo">TACKT<i></i></div><div class="right"><span class="bclock">${this.clock()}</span>
+        <button class="icon" data-act="ach" aria-label="Achievements">${ICON.medal}</button><button class="icon" data-act="help" aria-label="How to play">${ICON.help}</button></div></header>
+      <div class="tabs">${(["campaign", "endless", "daily", "free"] as Mode[]).map((m) => `<button class="${m === this.tab ? "on" : ""}" data-act="tab" data-id="${m}">${m === "daily" ? "Daily" : m === "free" ? "Free build" : modeName[m]}</button>`).join("")}</div>
+      ${run ? `<div class="cont"><span>Round in progress<small>${esc(COUNTRIES.find((c) => c.id === run.state.country)?.name ?? "")} · ${modeName[run.state.mode]} · day ${run.state.day + 1}</small></span><button class="btn" data-act="continue">Continue</button><button class="x" data-act="drop" aria-label="Discard the round">×</button></div>` : ""}
+      <div class="strip">${this.tab === "campaign" || this.tab === "endless" ? `<div class="seg">${(["easy", "normal", "hard"] as Difficulty[]).map((d) => `<button class="${d === diff ? "on" : ""}" data-act="diff" data-id="${d}">${DIFF[d].name}</button>`).join("")}</div>` : ""}
+        <span>${this.tab === "campaign" ? "Carry travellers, earn stars, open new countries." : this.tab === "endless" ? (DIFF[diff].ranked ? "How far can one network go? Scores count for the lists." : "Easy rounds don't count for the lists.") : this.tab === "daily" ? "One country, one twist, the same for everyone." : "No money, no losing. Every country is open."}</span>
+        <span class="tot">${this.tab === "endless" ? "TOTAL " + num(totalScore(p)) : "★ " + stars + "/36"}</span></div>
+      <div class="rows"><div class="rowhead"><span>${head[0]}</span><span>${head[1]}</span><span class="hr">${head[2]}</span><span>${head[3]}</span><span style="text-align:right">${head[4]}</span></div>${rows}</div>
+      <div class="bfoot"><span>A railway game for <b>Toki</b></span><button class="right" data-act="credits">Credits</button></div>`;
+  }
+
+  private sheet(html: string, onClick?: (act: string) => void) {
+    this.modal?.remove();
+    const m = el("div", "modal");
+    m.innerHTML = `<div class="sheet">${html}</div>`;
+    m.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const b = (e.target as HTMLElement).closest("[data-m]") as HTMLElement | null;
+      if (e.target === m || b?.dataset.m === "close") { m.remove(); this.modal = null; return; }
+      if (b && onClick) onClick(b.dataset.m!);
+    });
+    this.root.append(m);
+    this.modal = m;
+  }
+
+  private begin(s: Start) {
+    if (loadRun() && !s.resume) {
+      this.sheet(`<h2>Start a new round?</h2><p class="sub">You have a round in progress. Starting a new one discards it.</p><div class="menu"><button class="btn red" data-m="new">Discard it and start</button><button class="btn" data-m="close">Keep my round</button></div>`, (act) => {
+        if (act === "new") { saveRun(null); this.onStart(s); }
+      });
+      return;
+    }
+    this.onStart(s);
+  }
+
+  private click(e: MouseEvent) {
+    const b = (e.target as HTMLElement).closest("[data-act]") as HTMLElement | null;
+    if (!b) return;
+    sound.wake(); sound.ui("tap");
+    const p = getProfile(), id = b.dataset.id ?? "";
+    switch (b.dataset.act) {
+      case "tab": this.tab = id as Mode; this.draw(); break;
+      case "diff": p.settings.difficulty = id as Difficulty; saveProfile(); this.draw(); break;
+      case "go": this.begin({ country: id, mode: this.tab, difficulty: this.tab === "free" ? "normal" : p.settings.difficulty, seed: (Math.random() * 2 ** 31) | 0 }); break;
+      case "locked": {
+        const c = COUNTRIES.find((x) => x.id === id)!;
+        this.sheet(`<h2>${esc(c.name)}</h2><p class="sub">This train is not boarding yet. Earn ${c.needs} stars in the campaign to open it. You have ${totalStars(p)}.</p><div class="rule"><b>${esc(c.rule)}</b>${esc(c.ruleText)}</div><div class="menu"><button class="btn primary" data-m="close">All right</button></div>`);
+        break;
+      }
+      case "daily": { const d = daily(); this.begin({ country: d.country.id, mode: "daily", difficulty: "normal", seed: d.seed, twist: d.twist.id }); break; }
+      case "continue": { const run = loadRun(); if (run) this.onStart({ country: run.state.country, mode: run.state.mode, difficulty: run.state.difficulty, seed: run.state.seed, twist: run.state.twist, resume: true }); break; }
+      case "drop": this.sheet(`<h2>Discard the round?</h2><p class="sub">The round in progress will be gone for good.</p><div class="menu"><button class="btn red" data-m="yes">Discard it</button><button class="btn" data-m="close">Keep it</button></div>`, (act) => { if (act === "yes") { saveRun(null); this.modal?.remove(); this.modal = null; this.draw(); } }); break;
+      case "help": this.sheet(helpHtml() + `<div class="menu" style="margin-top:12px"><button class="btn primary" data-m="close">Close</button></div>`); break;
+      case "ach": {
+        const n = ACHIEVEMENTS.filter((a) => p.ach[a.id]).length;
+        this.sheet(`<h2>Achievements</h2><p class="sub">${n} of ${ACHIEVEMENTS.length} earned.</p><div class="achs">${ACHIEVEMENTS.map((a) => { const on = !!p.ach[a.id]; const secret = a.hidden && !on; return `<div class="ach${on ? "" : " off"}"><span class="em">${secret ? "❔" : a.icon}</span><span><b>${secret ? "Hidden" : esc(a.name)}</b>${secret ? "Keep playing to find it." : esc(a.description)}</span></div>`; }).join("")}</div><div class="menu" style="margin-top:12px"><button class="btn primary" data-m="close">Close</button></div>`);
+        break;
+      }
+      case "credits": this.sheet(`<h2>Credits</h2><div class="help"><p>Tackt is a railway game made for Toki.</p><p>Country outlines, lakes and mountain ranges: Natural Earth (public domain). City positions: GeoNames (CC BY 4.0). Some places are moved a little so they can be told apart.</p><p>Railway and place names are used for flavour only. The game is not connected to any railway company.</p></div><div class="menu" style="margin-top:12px"><button class="btn primary" data-m="close">Close</button></div>`); break;
+    }
+  }
+}
