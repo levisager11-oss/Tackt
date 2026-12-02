@@ -112,6 +112,95 @@ describe("rules of building", () => {
   });
 });
 
+describe("found by review", () => {
+  test("building a line costs exactly what its plan said, and never more than there is", () => {
+    for (const c of ["ch", "it", "jp", "us"]) {
+      const g = fresh(c);
+      openAll(g);
+      let rnd = 12345;
+      const r = () => ((rnd = (rnd * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+      const ids = g.s.stations.map((x) => x.id);
+      for (let n = 0; n < 150; n++) {
+        const stops: number[] = [];
+        while (stops.length < 4) { const x = ids[Math.floor(r() * ids.length)]; if (!stops.includes(x)) stops.push(x); }
+        g.s.money = Math.floor(r() * 900);
+        const plan = g.planLine(n % 3, stops);
+        const before = g.s.money;
+        const res = g.setLine(n % 3, stops);
+        expect(res.ok).toBe(plan.ok);
+        if (res.ok) expect(before - g.s.money).toBe(plan.cost);
+        expect(g.s.money).toBeGreaterThanOrEqual(0);
+      }
+    }
+  });
+
+  test("one tunnel voucher pays for one tunnel, not for all of them", () => {
+    const g = fresh();
+    openAll(g);
+    g.s.money = 5000; g.s.vouchers.tunnel = 1;
+    const z = id(g, "Zurich"), zer = id(g, "Zermatt"), bern = id(g, "Bern"), o = id(g, "Olten");
+    g.setLine(0, [z, o]); g.addTrain(0, "regio");
+    const plan = g.planLine(0, [o, z, zer, bern], true);
+    expect(plan.ok).toBe(true); expect(plan.cost).toBeGreaterThan(0);
+    g.s.money = plan.cost! - 5;
+    expect(g.setLine(0, [o, z, zer, bern], true).ok).toBe(false);
+    g.s.money = plan.cost!;
+    expect(g.setLine(0, [o, z, zer, bern], true).ok).toBe(true);
+    expect(g.s.money).toBe(0);
+    expect(g.s.vouchers.tunnel).toBe(0);
+  });
+
+  test("a traveller set down where they wanted to go has arrived", () => {
+    const g = fresh();
+    const z = id(g, "Zurich"), l = id(g, "Lucerne");
+    g.s.nextStationAt = 1e9;
+    g.setLine(0, [z, l]); g.addTrain(0, "regio");
+    const t = g.s.trains[0];
+    // On the way to Lucerne (a town) with someone who wants a town.
+    for (let i = 0; i < 3000 && !(t.state === "run" && t.to === l); i++) g.step(STEP);
+    t.pax.push({ dest: "town", wait: 3, patience: 60, late: false, from: z });
+    const before = g.s.stats.delivered;
+    g.removeTrain(t.id);
+    expect(g.s.stats.delivered).toBe(before + t.pax.filter((p) => p.dest === "town").length);
+    expect(g.s.stations[l].waiting.some((p) => p.dest === "town")).toBe(false);
+  });
+
+  test("changing a line leaves a train standing at its station", () => {
+    const g = fresh();
+    openAll(g);
+    const z = id(g, "Zurich"), o = id(g, "Olten"), l = id(g, "Lucerne"), zug = id(g, "Zug");
+    g.s.nextStationAt = 1e9;
+    g.setLine(0, [z, o, l]); g.addTrain(0, "regio");
+    const t = g.s.trains[0];
+    for (let i = 0; i < 6000 && !(t.state === "dwell" && g.s.lines[0].stops[t.i] === o); i++) g.step(STEP);
+    expect(g.s.lines[0].stops[t.i]).toBe(o);
+    g.setLine(0, [zug, z, o, l]);
+    expect(g.s.lines[0].stops[t.i]).toBe(o);
+    g.setLine(0, [zug, z, l]); // its station leaves the line: it goes to the nearest stop
+    expect(g.s.lines[0].stops.includes(g.s.lines[0].stops[t.i])).toBe(true);
+    for (let i = 0; i < 3000; i++) g.step(STEP);
+    expect(t.state === "run" || t.state === "dwell" || t.state === "wait").toBe(true);
+    expect(g.s.stats.delivered).toBeGreaterThan(0);
+  });
+
+  test("where freight has right of way, passenger trains still get their turn", () => {
+    const g = fresh("us");
+    openAll(g);
+    g.s.money = 99999; g.s.unlocked.freight = true; g.s.nextStationAt = 1e9; g.s.depot.freight = 6; g.s.depot.regio = 4;
+    const a = id(g, "Chicago"), b = id(g, "Detroit"), port = id(g, "Duluth Port");
+    g.setLine(0, [a, b]); g.setLine(1, [port, a, b]);
+    for (let i = 0; i < 2; i++) g.addTrain(0, "regio");
+    for (let i = 0; i < 5; i++) g.addTrain(1, "freight");
+    let longest = 0;
+    for (let i = 0; i < 30 * 600; i++) {
+      if (g.s.offer) g.pick(0);
+      g.step(STEP); g.s.events.length = 0;
+      for (const t of g.s.trains) if (t.type === "regio" && t.state === "wait") longest = Math.max(longest, g.s.t - t.waitSince);
+    }
+    expect(longest).toBeLessThan(90);
+  });
+});
+
 describe("rules of running", () => {
   test("travellers reach the kind of place they want, changing trains on the way", () => {
     const g = fresh();

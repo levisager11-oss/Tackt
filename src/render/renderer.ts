@@ -118,14 +118,15 @@ export class Renderer {
   /** The camera that shows all open stations (or the whole country). */
   fit(g: Game, whole = false): Camera {
     let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
-    if (whole) { a = 0; b = 0; c = g.map.w; d = g.map.h; }
+    const iw = Math.max(80, this.w - this.inset.left - this.inset.right), ih = Math.max(80, this.h - this.inset.top - this.inset.bottom);
+    let z: number;
+    if (whole) { a = 0; b = 0; c = g.map.w; d = g.map.h; z = Math.min(iw / (c - a), ih / (d - b), 3.2); }
     else {
       for (const st of g.s.stations) if (st.open) { a = Math.min(a, st.x); b = Math.min(b, st.y); c = Math.max(c, st.x); d = Math.max(d, st.y); }
-      const pad = 84;
-      a -= pad; b -= pad; c += pad; d += pad;
+      // Room around the outermost stations for their names and their waiting travellers: that is a size on the screen, not on the map.
+      const mx = Math.min(74, iw * 0.2), my = Math.min(46, ih * 0.16);
+      z = Math.min((iw - mx * 2) / Math.max(1, c - a), (ih - my * 2) / Math.max(1, d - b), 3.2);
     }
-    const iw = Math.max(80, this.w - this.inset.left - this.inset.right), ih = Math.max(80, this.h - this.inset.top - this.inset.bottom);
-    const z = Math.min(iw / (c - a), ih / (d - b), 3.2);
     return {
       z,
       x: (a + c) / 2 - (this.inset.left - this.inset.right) / 2 / z,

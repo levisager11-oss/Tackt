@@ -115,6 +115,8 @@ export interface State {
   offer: string[] | null;
   nextStationAt: number;
   nextId: number;
+  /** Trains sent back to the depot (so putting one back does not count as a new train). */
+  returned: number;
   stats: Stats;
   /** Free build: how many travellers come (0.3 … 2). */
   crowd: number;

@@ -12,11 +12,15 @@ import {
   type SimEvent, type State, type Station, type Train, type TrainType,
 } from "./types";
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 export interface Crossing { key: string; s1: number; s2: number; d1: number; d2: number; x: number; y: number }
 export interface NewGame { mode: Mode; difficulty: Difficulty; seed: number; twist?: string }
-export interface Plan extends Result { needTunnel?: boolean; created?: number }
+export interface Plan extends Result {
+  needTunnel?: boolean; created?: number;
+  /** The new tracks, and the tracks (by station pair) that get a tunnel. */
+  lay?: { a: number; b: number; opt: 0 | 1; path: Path; bridge: number }[]; dig?: string[];
+}
 
 const SEASONS: Season[] = ["spring", "summer", "autumn", "winter"];
 const key = (a: number, b: number) => (a < b ? a + "-" + b : b + "-" + a);
@@ -72,7 +76,7 @@ export class Game {
       over: false, won: 0, stations, segments: [], lines: [0, 1, 2].map((id) => ({ id, color: (id + c.first) % 8, stops: [] })), trains: [],
       flyovers: {}, locks: {}, ownedLines: 3, depot: { regio: 3, express: 0, freight: 0, hsr: 0, railcar: 0 }, depotWagons: 0,
       unlocked, vouchers: { double: 0, tunnel: 0, flyover: 0, hub: 0 }, perks: { patience: 0, doors: 0, signals: 0, fares: 0 },
-      offer: null, nextStationAt: BASE.firstStation, nextId: 1,
+      offer: null, nextStationAt: BASE.firstStation, nextId: 1, returned: 0,
       stats: {
         delivered: 0, onTime: 0, late: 0, crates: 0, earned: 0, spent: 0, dayDelivered: 0, dayOnTime: 0, dayBestDelivered: 0,
         trainsPlaced: 0, tunnels: 0, bridges: 0, bestDayPunctual: 0, onlyRegio: true, longestLine: 0, peaks: 0,
@@ -133,6 +137,7 @@ export class Game {
     for (const k of Object.keys(s.flyovers))
       if (!this.crossings.some((cr) => cr.key === k)) { this.gain(s.flyovers[k] * COST.refund, false); delete s.flyovers[k]; }
     for (const k of Object.keys(s.locks)) if (!this.crossings.some((cr) => cr.key === k)) delete s.locks[k];
+    this.indexTrains();
     this.route();
   }
 
@@ -490,8 +495,7 @@ export class Game {
 
   private moveTrains(dt: number) {
     const s = this.s;
-    this.onSeg.clear();
-    for (const t of s.trains) if (t.line >= 0 && t.state === "run") { const l = this.onSeg.get(t.seg); if (l) l.push(t); else this.onSeg.set(t.seg, [t]); }
+    this.indexTrains();
 
     // Standing at a platform.
     for (const t of s.trains) {
@@ -508,7 +512,9 @@ export class Game {
     // Waiting to enter a track: who goes first.
     const waiters = s.trains.filter((t) => t.line >= 0 && t.state === "wait");
     const prio = this.c.mods.freightPriority;
-    waiters.sort((a, b) => (prio ? (a.type === "freight" ? 0 : 1) - (b.type === "freight" ? 0 : 1) : 0) || a.waitSince - b.waitSince || a.id - b.id);
+    // Freight may go first where that is the rule, but nobody is kept waiting for long.
+    const rank = (t: Train) => (s.t - t.waitSince > 22 ? 0 : prio && t.type === "freight" ? 1 : 2);
+    waiters.sort((a, b) => rank(a) - rank(b) || a.waitSince - b.waitSince || a.id - b.id);
     const wantBySeg = new Map<number, Train[]>();
     for (const t of waiters) { const l = wantBySeg.get(t.seg); if (l) l.push(t); else wantBySeg.set(t.seg, [t]); }
     for (const t of waiters) {
@@ -518,7 +524,7 @@ export class Game {
         if (s.t - t.waitSince > 6 && Math.floor((s.t - t.waitSince) / 6) !== Math.floor((s.t - dt - t.waitSince) / 6)) this.emit({ e: "blocked", train: t.id });
         continue;
       }
-      t.state = "run"; t.pos = 0; t.speed = Math.min(t.speed, 8); t.stuck = 0;
+      t.state = "run"; t.pos = 0; t.stuck = 0;
       const l = this.onSeg.get(seg.id); if (l) l.push(t); else this.onSeg.set(seg.id, [t]);
       const line = s.lines[t.line];
       if (this.serves(t.type, line, t.i)) this.emit({ e: "depart", line: t.line, station: t.from, type: t.type });
@@ -533,8 +539,9 @@ export class Game {
       const path = this.paths.get(seg.id)!;
       const line = s.lines[t.line];
       const vmax = this.speedOn(t.type, seg);
+      // Trains that call at the next station brake for it; those that run through keep their speed.
       const nextI = line.stops.indexOf(t.to);
-      const stops = nextI >= 0 && (this.serves(t.type, line, nextI) || true);
+      const stops = nextI < 0 || this.serves(t.type, line, nextI);
       let v = Math.min(vmax, t.speed + 30 * dt);
       const left = path.len - t.pos;
       if (stops) v = Math.min(v, Math.sqrt(2 * 34 * Math.max(0, left)) + 7);
@@ -568,6 +575,11 @@ export class Game {
     }
   }
 
+  private indexTrains() {
+    this.onSeg.clear();
+    for (const t of this.s.trains) if (t.line >= 0 && t.state === "run") { const l = this.onSeg.get(t.seg); if (l) l.push(t); else this.onSeg.set(t.seg, [t]); }
+  }
+
   private mayEnter(t: Train, seg: Segment, want: Train[]): boolean {
     const on = this.onSeg.get(seg.id) ?? [];
     const gap = this.gapBetween();
@@ -585,7 +597,7 @@ export class Game {
     const nx = this.after(line, t.i, t.dir);
     const from = line.stops[t.i], to = line.stops[nx.i];
     const seg = this.segByKey.get(key(from, to));
-    if (!seg) { t.dwell = 1; return; }
+    if (!seg) { t.state = "dwell"; t.dwell = 1; t.speed = 0; return; }
     t.dir = nx.dir; t.from = from; t.to = to; t.seg = seg.id; t.state = "wait"; t.waitSince = this.s.t;
   }
 
@@ -613,7 +625,8 @@ export class Game {
     let i = line.stops.indexOf(t.to);
     if (i < 0) i = line.stops.indexOf(t.from);
     if (i < 0) i = 0;
-    t.i = i; t.state = "dwell"; t.dwell = 0.6; t.speed = 0; t.pos = 0;
+    if (this.isLoop(line) && i === line.stops.length - 1) i = 0;
+    t.i = i; t.state = "dwell"; t.dwell = 0.6; t.speed = 0; t.pos = 0; t.from = t.to = line.stops[i];
   }
 
   private alight(t: Train, st: Station, line: Line): number {
@@ -685,10 +698,11 @@ export class Game {
 
   // ───────────────────────── what the player does ─────────────────────────
 
-  /** The better of the two corners for a new track from a to b. */
-  private chooseOpt(a: number, b: number): 0 | 1 {
+  /** The better of the two corners for a new track from a to b. `also` are tracks about to be built with it. */
+  private chooseOpt(a: number, b: number, also: { a: number; b: number; path: Path }[] = []): 0 | 1 {
     const s = this.s, A = s.stations[a], B = s.stations[b];
     let best: 0 | 1 = 0, bestScore = Infinity;
+    const others = [...s.segments.map((seg) => ({ a: seg.a, b: seg.b, path: this.paths.get(seg.id)! })), ...also];
     for (const opt of [0, 1] as const) {
       const p = makePath(this.g, A.x, A.y, B.x, B.y, opt);
       let score = p.water * COST.bridge + p.mountain * COST.tunnel * 0.6 + p.len * 0.02;
@@ -696,18 +710,20 @@ export class Game {
         if (!st.open || st.id === a || st.id === b) continue;
         if (nearestOn(p, st.x, st.y).dist < 13) score += 120;
       }
-      for (const seg of s.segments) {
-        const q = this.paths.get(seg.id)!;
-        const shared = seg.a === a || seg.a === b || seg.b === a || seg.b === b;
-        score += overlap(p, q) * 3;
-        if (!shared) score += crossingsOf(p, q).length * 30;
+      for (const o of others) {
+        const shared = o.a === a || o.a === b || o.b === a || o.b === b;
+        score += overlap(p, o.path) * 3;
+        if (!shared) score += crossingsOf(p, o.path).length * 30;
       }
       if (score < bestScore - 0.01) { bestScore = score; best = opt; }
     }
     return best;
   }
 
-  /** What changing a line to these stops would cost, and whether it is allowed. */
+  /**
+   * What changing a line to these stops would cost, and whether it is allowed.
+   * The plan says exactly which tracks would be laid and which tunnels dug, so building it costs what it says.
+   */
   planLine(lineId: number, stops: number[], tunnel = false): Plan {
     const s = this.s, line = s.lines[lineId];
     if (!line) return { ok: false, why: "No such line." };
@@ -722,57 +738,59 @@ export class Game {
     }
     if (stops.length === 1) return { ok: false, why: "A line needs two stations." };
     const heavy = s.trains.some((t) => t.line === lineId && t.type !== "railcar");
-    let cost = 0, needTunnel = false, created = 0;
+    const m = this.c.mods, round5 = (n: number) => Math.round(n / 5) * 5;
+    const lay: Plan["lay"] = [], dig: string[] = [];
+    let cost = 0, needTunnel = false, vouchers = s.vouchers.tunnel;
     for (let i = 0; i + 1 < stops.length; i++) {
       const k = key(stops[i], stops[i + 1]);
       const seg = this.segByKey.get(k);
       let path: Path, isTunnel = false;
+      const planned = lay.find((x) => key(x.a, x.b) === k);
       if (seg) { path = this.paths.get(seg.id)!; isTunnel = seg.tunnel; }
+      else if (planned) { path = planned.path; isTunnel = dig.includes(k); }
       else {
-        const A = s.stations[stops[i]], B = s.stations[stops[i + 1]];
-        path = makePath(this.g, A.x, A.y, B.x, B.y, this.chooseOpt(A.id, B.id));
-        created++;
-        if (path.water > 0 && !this.free) cost += Math.round(path.water * COST.bridge * this.c.mods.bridgeCost / 5) * 5;
+        const a = Math.min(stops[i], stops[i + 1]), b = Math.max(stops[i], stops[i + 1]);
+        const A = s.stations[a], B = s.stations[b];
+        const opt = this.chooseOpt(a, b, lay);
+        path = makePath(this.g, A.x, A.y, B.x, B.y, opt);
+        const bridge = path.water > 0 && !this.free ? round5(path.water * COST.bridge * m.bridgeCost) : 0;
+        lay.push({ a, b, opt, path, bridge });
+        cost += bridge;
       }
-      if (path.mountain > 0 && !isTunnel && heavy) {
+      if (path.mountain > 0 && !isTunnel && heavy && !dig.includes(k)) {
         needTunnel = true;
         if (tunnel) {
           if (s.twist === "no-tunnels") return { ok: false, why: "No tunnels today.", needTunnel };
-          if (!this.free && !(s.vouchers.tunnel > 0 && cost === 0)) cost += Math.round(path.mountain * COST.tunnel * this.c.mods.tunnelCost / 5) * 5;
+          dig.push(k);
+          if (this.free) continue;
+          if (vouchers > 0) vouchers--;
+          else cost += round5(path.mountain * COST.tunnel * m.tunnelCost);
         }
       }
     }
     if (needTunnel && !tunnel) return { ok: false, why: "Steep track: only mountain railcars climb it. Build a tunnel for other trains.", needTunnel, cost };
     if (cost > s.money && !this.free) return { ok: false, why: `Not enough money (needs ${cost}).`, cost, needTunnel };
-    return { ok: true, cost, needTunnel, created };
+    return { ok: true, cost, needTunnel, created: lay.length, lay, dig };
   }
 
   setLine(lineId: number, stops: number[], tunnel = false): Plan {
     const plan = this.planLine(lineId, stops, tunnel);
     if (!plan.ok) return plan;
     const s = this.s, line = s.lines[lineId];
-    const heavy = s.trains.some((t) => t.line === lineId && t.type !== "railcar");
-    for (let i = 0; i + 1 < stops.length; i++) {
-      const k = key(stops[i], stops[i + 1]);
-      let seg = this.segByKey.get(k);
-      if (!seg) {
-        const a = Math.min(stops[i], stops[i + 1]), b = Math.max(stops[i], stops[i + 1]);
-        seg = { id: s.nextId++, a, b, opt: this.chooseOpt(a, b), double: false, tunnel: false, paidBridge: 0, paidDouble: 0, paidTunnel: 0 };
-        s.segments.push(seg);
-        const A = s.stations[a], B = s.stations[b];
-        const path = makePath(this.g, A.x, A.y, B.x, B.y, seg.opt);
-        this.paths.set(seg.id, path); this.segByKey.set(k, seg); this.segById.set(seg.id, seg);
-        if (path.water > 0) { seg.paidBridge = this.price("bridge", seg); this.pay(seg.paidBridge); s.stats.bridges++; }
-      }
-      if (heavy && !seg.tunnel && this.paths.get(seg.id)!.mountain > 0) this.buyTunnel(seg);
+    for (const n of plan.lay!) {
+      const seg: Segment = { id: s.nextId++, a: n.a, b: n.b, opt: n.opt, double: false, tunnel: false, paidBridge: n.bridge, paidDouble: 0, paidTunnel: 0 };
+      s.segments.push(seg);
+      this.paths.set(seg.id, n.path); this.segByKey.set(key(n.a, n.b), seg); this.segById.set(seg.id, seg);
+      if (n.path.water > 0) { this.pay(n.bridge); s.stats.bridges++; }
     }
+    for (const k of plan.dig!) this.buyTunnel(this.segByKey.get(k)!);
     line.stops = stops.slice();
     s.stats.longestLine = Math.max(s.stats.longestLine, new Set(stops).size);
     this.tidy();
     this.rebuild();
     this.refit(line);
     this.route();
-    return plan;
+    return { ok: true, cost: plan.cost, needTunnel: plan.needTunnel, created: plan.created };
   }
 
   private buyTunnel(seg: Segment) {
@@ -794,42 +812,59 @@ export class Game {
     return this.s.lines.some((line) => line.stops.some((st, i) => i > 0 && key(st, line.stops[i - 1]) === key(seg.a, seg.b)));
   }
 
+  /** The station a train is at, or is running to. */
+  private stationOf(t: Train): number { return t.state === "wait" ? t.from : t.to; }
+
+  /** Puts a traveller on a platform. Someone who is already where they wanted to go has arrived. */
+  private setDown(p: Passenger, st: Station) {
+    if (p.dest === st.kind) this.deliver(p, st);
+    else st.waiting.push(p);
+  }
+
   /** After a line changed: put its trains back on it. */
   private refit(line: Line) {
     const s = this.s;
-    for (const t of s.trains) {
+    for (const t of s.trains.slice()) {
       if (t.line !== line.id) continue;
       if (line.stops.length < 2) { this.toDepot(t); continue; }
-      const iFrom = line.stops.indexOf(t.from), iTo = line.stops.indexOf(t.to);
       const n = line.stops.length, loop = this.isLoop(line);
-      const next = (a: number, b: number) => Math.abs(a - b) === 1 || (loop && Math.abs(a - b) === n - 2);
-      if (t.state === "run" && iFrom >= 0 && iTo >= 0 && next(iFrom, iTo) && this.segById.has(t.seg)) {
-        t.i = iFrom;
-        t.dir = (iTo - iFrom === 1 || (loop && iFrom - iTo === n - 2) ? 1 : -1) as 1 | -1;
-        continue;
+      if (t.state === "run" && this.segById.has(t.seg)) {
+        // Still on a piece of the line: carry on.
+        const iFrom = line.stops.indexOf(t.from), iTo = line.stops.indexOf(t.to);
+        const next = (a: number, b: number) => Math.abs(a - b) === 1 || (loop && Math.abs(a - b) === n - 2);
+        if (iFrom >= 0 && iTo >= 0 && next(iFrom, iTo)) {
+          t.i = iFrom;
+          t.dir = (iTo - iFrom === 1 || (loop && iFrom - iTo === n - 2) ? 1 : -1) as 1 | -1;
+          continue;
+        }
       }
-      const at = t.state === "run" ? t.to : line.stops[t.i] ?? t.from;
-      let i = line.stops.indexOf(t.state === "run" ? t.to : t.from);
-      if (t.state !== "run") i = line.stops.indexOf(t.from >= 0 && t.state === "wait" ? t.from : at);
-      if (i < 0) {
-        // Nearest stop of the new route.
+      const at = this.stationOf(t);
+      let i = line.stops.indexOf(at);
+      const moved = i < 0;
+      if (moved) {
+        // Its station left the line: the nearest stop of the new route.
         const ref = s.stations[at] ?? s.stations[line.stops[0]];
         let best = INF; i = 0;
         line.stops.forEach((id, j) => { const st = s.stations[id]; const d = Math.hypot(st.x - ref.x, st.y - ref.y); if (d < best) { best = d; i = j; } });
       }
       if (loop && i === n - 1) i = 0;
       for (const k of Object.keys(s.locks)) if (s.locks[k] === t.id) delete s.locks[k];
-      t.i = i; t.state = "dwell"; t.dwell = 0.5; t.speed = 0; t.pos = 0; t.from = line.stops[i]; t.to = line.stops[i];
+      const was = t.state;
+      t.i = i; t.from = line.stops[i]; t.to = line.stops[i]; t.speed = 0; t.pos = 0;
+      if (was === "dwell" && !moved) continue; // it stays where it stands
+      t.state = "dwell"; t.dwell = 0.5;
     }
   }
 
   private toDepot(t: Train) {
     const s = this.s;
-    const line = s.lines[t.line];
-    const drop = s.stations[t.state === "run" ? t.to : line?.stops[t.i] ?? t.from] ?? s.stations.find((x) => x.open)!;
-    for (const p of t.pax) drop.waiting.push(p);
+    const drop = s.stations[this.stationOf(t)] ?? s.stations.find((x) => x.open)!;
+    for (const p of t.pax) this.setDown(p, drop);
+    // Crates go back to the yard they came from.
+    const yard = s.stations[t.crateFrom];
+    if (t.crates && yard && yard.kind === "cargo") yard.crates = Math.min(14, yard.crates + t.crates);
     for (const k of Object.keys(s.locks)) if (s.locks[k] === t.id) delete s.locks[k];
-    s.depot[t.type]++; s.depotWagons += t.wagons;
+    s.depot[t.type]++; s.depotWagons += t.wagons; s.returned++;
     s.trains = s.trains.filter((x) => x !== t);
   }
 
@@ -879,7 +914,8 @@ export class Game {
       id: s.nextId++, type, line: lineId, wagons: 0, i: bestI, dir: bestI >= last - 1 && last > 1 ? -1 : 1, state: "dwell",
       seg: -1, from: st, to: st, pos: 0, speed: 0, dwell: 0.4, waitSince: 0, stuck: 0, pax: [], crates: 0, crateFrom: st,
     });
-    s.stats.trainsPlaced++;
+    if (cost === 0 && s.returned > 0 && !this.free) s.returned--;
+    else s.stats.trainsPlaced++;
     if (type !== "regio") s.stats.onlyRegio = false;
     this.route();
     return { ok: true, cost };
@@ -914,9 +950,8 @@ export class Game {
     t.wagons--; s.depotWagons++;
     const cap = this.capacity(t);
     if (t.pax.length > cap) {
-      const line = s.lines[t.line];
-      const st = s.stations[t.state === "run" ? t.to : line.stops[t.i]];
-      st.waiting.push(...t.pax.splice(cap));
+      const st = s.stations[this.stationOf(t)];
+      for (const p of t.pax.splice(cap)) this.setDown(p, st);
     }
     t.crates = Math.min(t.crates, cap);
     return { ok: true };

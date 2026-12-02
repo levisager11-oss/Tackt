@@ -73,12 +73,15 @@ export class Play {
   private linesHtml = "";
   private lastWarn = 0;
   private dead = false;
+  /** How many stars the player had when the round began (to say which countries it opened). */
+  private starsAtStart = 0;
   private ro: ResizeObserver;
   private onKey = (e: KeyboardEvent) => this.key(e);
   private onHide = () => { if (document.hidden) { this.save(); sound.sleep(); } else sound.wake(); };
 
   constructor(private o: PlayOpts) {
     const p = getProfile();
+    this.starsAtStart = totalStars(p);
     this.r = new Renderer(this.canvas);
     if (o.resume) {
       this.g = new Game(o.map, o.resume.state);
@@ -196,11 +199,12 @@ export class Play {
     for (const line of s.lines) {
       const n = s.trains.filter((t) => t.line === line.id).length;
       const empty = line.stops.length < 2;
-      html += `<button class="chipl${empty ? " empty" : ""}${this.look.selLine === line.id ? " sel" : ""}" style="${empty ? `color:${LINE_COLORS[line.color]}` : `background:${LINE_COLORS[line.color]}`}" data-act="line" data-id="${line.id}" aria-label="${LINE_NAMES[line.color]} line">${empty ? "" : n}</button>`;
+      html += `<button class="chipl${empty ? " empty" : ""}${!empty && !n ? " idle" : ""}${this.look.selLine === line.id ? " sel" : ""}" style="${empty ? `color:${LINE_COLORS[line.color]}` : `background:${LINE_COLORS[line.color]}`}" data-act="line" data-id="${line.id}" aria-label="${LINE_NAMES[line.color]} line">${empty ? "" : n}</button>`;
     }
     if (s.ownedLines < MAX_LINES && s.twist !== "two-lines") html += `<button class="chipl buy" data-act="buyline" aria-label="Buy a line">+ ${g.free ? "line" : g.price("line")}</button>`;
-    const dep = TRAIN_TYPES.filter((t) => s.depot[t] > 0).map((t) => `${s.depot[t]}×${TRAINS[t].short}`).join(" ");
-    if (dep || s.depotWagons) html += `<span class="depot" title="In the depot, free to place">Depot ${dep}${s.depotWagons ? ` +${s.depotWagons}w` : ""}</span>`;
+    const dep = TRAIN_TYPES.filter((t) => s.depot[t] > 0).map((t) => `${s.depot[t]} ${t === "hsr" ? "High-speed" : t === "railcar" ? "Railcar" : TRAINS[t].name}`);
+    if (s.depotWagons) dep.push(`${s.depotWagons} ${s.depotWagons === 1 ? "wagon" : "wagons"}`);
+    if (dep.length) html += `<span class="depot" title="In the depot, free to place">Depot: ${dep.join(", ")}</span>`;
     if (html !== this.linesHtml) { this.linesHtml = html; this.linesEl.innerHTML = html; }
     const undoBtn = this.root.querySelector("#b-undo") as HTMLButtonElement;
     undoBtn.disabled = !(this.undo.length && this.speed === 0);
@@ -240,16 +244,37 @@ export class Play {
   }
 
   private setLine(line: number, stops: number[]): Plan {
-    return this.act(() => {
+    const res = this.act(() => {
       const r = this.g.setLine(line, stops);
       if (!r.ok && r.needTunnel) return this.g.setLine(line, stops, true);
       return r;
     }) as Plan;
+    if (res.ok && res.cost) this.say(`Built for ${res.cost}.`);
+    return res;
+  }
+
+  /**
+   * Changes a line from a tap or a button, where there was no preview of the price:
+   * if a bridge or a tunnel has to be paid for, ask first.
+   */
+  private setLineAsk(line: number, stops: number[], then?: (ok: boolean) => void) {
+    const g = this.g;
+    let plan = g.planLine(line, stops);
+    if (!plan.ok && plan.needTunnel) plan = g.planLine(line, stops, true);
+    if (!plan.ok || !plan.cost) { then?.(this.setLine(line, stops).ok); return; }
+    const what = plan.needTunnel ? (plan.lay?.some((x) => x.bridge) ? "a tunnel and a bridge" : "a tunnel") : "a bridge";
+    const was = this.speed;
+    this.openModal(`<h2>Build ${what}?</h2><p class="sub">This change needs ${what}. It costs <b>${plan.cost}</b>; you have ${num(Math.floor(g.s.money))}.</p>
+      <div class="menu"><button class="btn primary" data-m="yes">Build for ${plan.cost}</button><button class="btn" data-m="no">Leave it</button></div>`, (act) => {
+      this.closeModal(); this.speed = was;
+      then?.(act === "yes" ? this.setLine(line, stops).ok : false);
+    });
   }
 
   private undoLast() {
+    if (this.speed !== 0) return;
     const s = this.undo.pop();
-    if (!s || this.speed !== 0) return;
+    if (!s) return;
     this.g.load(s);
     this.g.s.events = [];
     sound.ui("undo");
@@ -428,14 +453,13 @@ export class Play {
     const real = d.kind === "extend" && d.end === 0 ? d.stops.slice().reverse() : d.stops;
     if (real.join() === d.base.join()) return;
     if (real.length < 2) {
-      if (d.kind === "extend") this.setLine(d.line, []);
+      if (d.kind === "extend") {
+        const had = this.g.s.trains.some((t) => t.line === d.line);
+        if (this.setLine(d.line, []).ok) this.say(had ? "Line cleared. Its trains are back in the depot." : "Line cleared.");
+      }
       return;
     }
-    const res = this.setLine(d.line, real);
-    if (res.ok) {
-      if (res.cost) this.say(`Built for ${res.cost}.`);
-      this.tut.did("line");
-    }
+    if (this.setLine(d.line, real).ok) this.tut.did("line");
   }
 
   private hit(px: number, py: number): Hit | null {
@@ -515,8 +539,7 @@ export class Play {
       next = Math.hypot(a.x - st.x, a.y - st.y) < Math.hypot(b.x - st.x, b.y - st.y) ? [id, ...stops] : [...stops, id];
     }
     if (next.length < 2) next = [];
-    if (this.setLine(this.editLine, next).ok) this.tut.did("line");
-    this.showMode();
+    this.setLineAsk(this.editLine, next, (ok) => { if (ok) this.tut.did("line"); if (this.editLine >= 0) this.showMode(); });
   }
   private tapFirst = -1;
 
@@ -694,8 +717,8 @@ export class Play {
         if (g.isLoop(line)) { stops.pop(); stops.splice(i, 1); if (i === 0) { /* open the circle */ } }
         else stops.splice(i, 1);
         if (stops.length < 2) stops = [];
-        this.setLine(p.line, stops);
-        if (!stops.length) this.closePanel();
+        const empty = !stops.length;
+        this.setLineAsk(p.line, stops, (ok) => { if (ok && empty) this.closePanel(); });
       } break;
       case "clearline": if (p?.t === "line") { this.setLine(p.line, []); this.closePanel(); } break;
       case "tapedit": if (p?.t === "line") this.startTapEdit(p.line); break;
@@ -790,7 +813,7 @@ export class Play {
           break;
         case "season": this.say(`${SEASON_NAME[e.season]} timetable now in force.${e.season === "summer" ? " More travellers for the resorts." : e.season === "winter" ? " More travellers for the peaks." : ""}`); this.tut.hint("season"); break;
         case "cargo": sound.ui("coin"); break;
-        case "star": this.say(`${"★".repeat(e.n)} ${e.n === 1 ? "Target reached. Carry on for more stars." : e.n === 2 ? "Two stars. One more to go." : "Three stars!"}`, "good"); sound.ui("star"); break;
+        case "star": this.keepStars(); this.say(`${"★".repeat(e.n)} ${e.n === 1 ? "Target reached. Carry on for more stars." : e.n === 2 ? "Two stars. One more to go." : "Three stars!"}`, "good"); sound.ui("star"); break;
         case "day": sound.ui("day"); break;
         default: break;
       }
@@ -802,6 +825,16 @@ export class Play {
       sound.ui("warn"); this.tut.hint("sat");
     }
     s.events.length = 0;
+  }
+
+  /** Stars count from the moment they are earned, whatever happens to the round afterwards. */
+  private keepStars() {
+    const s = this.g.s, p = getProfile();
+    if (s.mode !== "campaign" || !s.won) return;
+    if (s.won > (p.stars[s.country] ?? 0)) p.stars[s.country] = s.won;
+    if (s.difficulty === "hard" && s.won > (p.hard[s.country] ?? 0)) p.hard[s.country] = s.won;
+    saveProfile();
+    sendEvent("star-" + s.country); sendEvent("stars-" + s.won);
   }
 
   // ───────────────────────── things in front ─────────────────────────
@@ -916,20 +949,18 @@ export class Play {
     const g = this.g, s = g.s, p = getProfile(), st = s.stats;
     const score = g.score(), pct = Math.round(g.punctuality() * 100);
     saveRun(null);
-    p.totals.travellers += st.delivered; p.totals.trains += st.trainsPlaced; p.totals.rounds++;
+    // Free build is for building, not for collecting: it does not count towards the totals.
+    if (!g.free) { p.totals.travellers += st.delivered; p.totals.trains += st.trainsPlaced; p.totals.rounds++; }
     let title = "Service suspended", sub = "Satisfaction stayed at zero for too long.", extra = "";
     const lost = s.satisfaction <= 0 && s.zeroFor >= BASE.zeroGrace;
     if (s.mode === "campaign") {
-      const before = p.stars[s.country] ?? 0;
-      if (s.won > before) p.stars[s.country] = s.won;
-      if (s.difficulty === "hard" && s.won > (p.hard[s.country] ?? 0)) p.hard[s.country] = s.won;
+      this.keepStars();
       if (s.won >= 3) { title = "Destination reached"; sub = "Three stars. This network runs like clockwork."; }
       else if (s.won > 0) { title = "Journey ends here"; sub = `${s.won === 1 ? "One star" : "Two stars"} earned before satisfaction ran out.`; }
       else sub = `Carry ${num(g.c.target[0])} travellers for the first star. You carried ${num(st.delivered)}.`;
       extra = `<div class="bigstars">${"★".repeat(s.won)}<i>${"★".repeat(3 - s.won)}</i></div>`;
-      const opened = COUNTRIES.filter((c) => c.needs > totalStars(p) - (Math.max(s.won, before) - before) && c.needs <= totalStars(p));
+      const opened = COUNTRIES.filter((c) => c.needs > this.starsAtStart && c.needs <= totalStars(p));
       if (opened.length) extra += `<div class="rule"><b>New on the board</b>${opened.map((c) => esc(c.name)).join(", ")} ${opened.length > 1 ? "are" : "is"} now open.</div>`;
-      if (s.won) { sendEvent("star-" + s.country); sendEvent("stars-" + s.won); }
     } else if (s.mode === "endless") {
       const best = p.best[s.country] ?? 0;
       if (!lost) { title = "Round ended"; sub = "You called it a day."; }
