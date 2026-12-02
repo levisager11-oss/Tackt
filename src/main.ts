@@ -34,7 +34,7 @@ async function start(s: Start) {
     onAgain: () => { saveRun(null); void start({ ...s, resume: false, seed: s.mode === "daily" ? s.seed : (Math.random() * 2 ** 31) | 0 }); },
   });
   app.append(play.root);
-  (window as unknown as { __play?: Play }).__play = play;
+  if (import.meta.env.DEV) (window as unknown as { __play?: Play }).__play = play;
 }
 
 // A round saved by an older version of the game can't be continued.

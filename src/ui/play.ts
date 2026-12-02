@@ -777,6 +777,9 @@ export class Play {
           const st = s.stations[e.station];
           this.say(st.kind === "cargo" ? `Now open for freight: ${st.name}.` : `Now calling at: ${st.name}. Please connect it.`);
           sound.ui("station"); this.tut.did("station");
+          // Don't let a new station open unseen: if it is off the screen, show the whole network again.
+          const px = this.r.sx(st.x), py = this.r.sy(st.y);
+          if (!this.drag && !this.panel && (px < 20 || py < this.r.inset.top || px > this.r.w - 20 || py > this.r.h - this.r.inset.bottom)) this.auto = true;
           break;
         }
         case "late":
