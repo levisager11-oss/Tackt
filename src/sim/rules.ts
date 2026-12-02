@@ -92,6 +92,8 @@ export interface Country {
   accent: string;
   /** Shape of the trains' noses: 0 round, 1 pointed, 2 square. */
   nose: 0 | 1 | 2;
+  /** The country's own look: the colour of its land and its sea, which colour its first line has, and the trains' window band. */
+  paper: string; sea: string; first: number; band: "light" | "dark";
   /** The notes its network plays (semitones above the root). */
   scale: number[]; root: number;
 }
@@ -110,6 +112,7 @@ export const COUNTRIES: Country[] = [
     mods: { transferFresh: true },
     unlock: { regio: 0, railcar: 1, express: 2, freight: 3, hsr: 6 }, cargoFrom: 3,
     maxStations: 20, stationEvery: 46, target: [250, 550, 950], south: false, needs: 0, accent: "#e4002b", nose: 0,
+    paper: "#fffdfb", sea: "#e3ecf3", first: 0, band: "light",
     scale: MAJOR_PENTA, root: 57,
   }),
   c({
@@ -118,6 +121,7 @@ export const COUNTRIES: Country[] = [
     mods: { doubleCost: 0.5, rush: 1.4 },
     unlock: { regio: 0, express: 0, railcar: 0, freight: 3, hsr: 6 }, cargoFrom: 3,
     maxStations: 22, stationEvery: 44, target: [300, 650, 1100], south: false, needs: 1, accent: "#f59e0b", nose: 0,
+    paper: "#fffdf3", sea: "#d9e8f3", first: 3, band: "light",
     scale: [0, 2, 4, 5, 7, 9], root: 55,
   }),
   c({
@@ -126,6 +130,7 @@ export const COUNTRIES: Country[] = [
     mods: { resortSummer: 2.2 },
     unlock: { regio: 0, express: 1, railcar: 0, freight: 3, hsr: 5 }, cargoFrom: 3,
     maxStations: 24, stationEvery: 44, target: [320, 700, 1200], south: false, needs: 2, accent: "#00a651", nose: 1,
+    paper: "#fffbf1", sea: "#dbebf0", first: 2, band: "light",
     scale: [0, 2, 3, 5, 7, 8], root: 57,
   }),
   c({
@@ -134,6 +139,7 @@ export const COUNTRIES: Country[] = [
     mods: { capitalPull: 0.33 },
     unlock: { regio: 0, express: 1, railcar: 0, freight: 0, hsr: 5 }, cargoFrom: 1,
     maxStations: 24, stationEvery: 43, target: [340, 750, 1300], south: false, needs: 4, accent: "#0072ce", nose: 2,
+    paper: "#fafcfb", sea: "#dee7ee", first: 1, band: "dark",
     scale: [0, 2, 4, 7, 9, 11], root: 53,
   }),
   c({
@@ -142,6 +148,7 @@ export const COUNTRIES: Country[] = [
     mods: { hsrPrice: 0.7 },
     unlock: { regio: 0, express: 1, railcar: 0, freight: 2, hsr: 0 }, cargoFrom: 2,
     maxStations: 26, stationEvery: 42, target: [360, 800, 1400], south: false, needs: 6, accent: "#8e44ad", nose: 1,
+    paper: "#fcfbff", sea: "#e1e8f6", first: 4, band: "light",
     scale: [0, 2, 4, 6, 7, 9], root: 55,
   }),
   c({
@@ -150,6 +157,7 @@ export const COUNTRIES: Country[] = [
     mods: { freightPay: 1.5 },
     unlock: { regio: 0, express: 1, railcar: 0, freight: 0, hsr: 4 }, cargoFrom: 0,
     maxStations: 28, stationEvery: 41, target: [380, 850, 1500], south: false, needs: 8, accent: "#111827", nose: 2,
+    paper: "#fbfbf8", sea: "#e1e7ec", first: 5, band: "dark",
     scale: [0, 2, 3, 5, 7, 10], root: 52,
   }),
   c({
@@ -158,6 +166,7 @@ export const COUNTRIES: Country[] = [
     mods: { patience: 0.75, fare: 1.6 },
     unlock: { regio: 0, express: 0, railcar: 0, freight: 2, hsr: 0 }, cargoFrom: 2,
     maxStations: 26, stationEvery: 40, target: [400, 900, 1600], south: false, needs: 10, accent: "#e4002b", nose: 1,
+    paper: "#fffafa", sea: "#e3e9f4", first: 6, band: "light",
     scale: [0, 2, 3, 7, 8], root: 57,
   }),
   c({
@@ -166,6 +175,7 @@ export const COUNTRIES: Country[] = [
     mods: { fare: 0.7, freightPay: 2 },
     unlock: { regio: 0, express: 0, railcar: 0, freight: 0, hsr: 5 }, cargoFrom: 0,
     maxStations: 26, stationEvery: 40, target: [360, 820, 1500], south: true, needs: 12, accent: "#00a651", nose: 2,
+    paper: "#fff9ec", sea: "#dbebec", first: 2, band: "dark",
     scale: MAJOR_PENTA, root: 50,
   }),
   c({
@@ -174,6 +184,7 @@ export const COUNTRIES: Country[] = [
     mods: { patience: 1.5, spawn: 1.1 },
     unlock: { regio: 0, express: 0, railcar: 0, freight: 1, hsr: 3 }, cargoFrom: 1,
     maxStations: 28, stationEvery: 39, target: [420, 950, 1700], south: true, needs: 14, accent: "#f59e0b", nose: 0,
+    paper: "#fff5e6", sea: "#d8ecf1", first: 3, band: "light",
     scale: [0, 2, 5, 7, 9], root: 48,
   }),
   c({
@@ -182,6 +193,7 @@ export const COUNTRIES: Country[] = [
     mods: { spawn: 1.5, capacity: 1.5 },
     unlock: { regio: 0, express: 0, railcar: 0, freight: 1, hsr: 4 }, cargoFrom: 1,
     maxStations: 30, stationEvery: 38, target: [520, 1150, 2000], south: false, needs: 16, accent: "#ec4899", nose: 0,
+    paper: "#fff7ee", sea: "#dbecee", first: 4, band: "light",
     scale: [0, 1, 4, 5, 7, 8], root: 50,
   }),
   c({
@@ -190,6 +202,7 @@ export const COUNTRIES: Country[] = [
     mods: { distanceFare: true },
     unlock: { regio: 0, express: 0, railcar: 0, freight: 1, hsr: 3 }, cargoFrom: 1,
     maxStations: 30, stationEvery: 38, target: [440, 1000, 1800], south: true, needs: 18, accent: "#00a9b5", nose: 0,
+    paper: "#f6fcf2", sea: "#d7edf0", first: 5, band: "light",
     scale: [0, 2, 4, 7, 9, 10], root: 52,
   }),
   c({
@@ -198,6 +211,7 @@ export const COUNTRIES: Country[] = [
     mods: { freightPriority: true, freightPay: 1.75, patience: 0.9 },
     unlock: { regio: 0, express: 0, railcar: 0, freight: 0, hsr: 3 }, cargoFrom: 0,
     maxStations: 34, stationEvery: 36, target: [460, 1050, 1900], south: false, needs: 20, accent: "#0072ce", nose: 2,
+    paper: "#fbfbfe", sea: "#dfe7f2", first: 1, band: "dark",
     scale: MINOR_PENTA, root: 48,
   }),
 ];

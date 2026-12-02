@@ -69,7 +69,7 @@ export class Game {
     return {
       v: SAVE_VERSION, country: c.id, mode: o.mode, difficulty: o.difficulty, seed: o.seed, twist,
       rng: (o.seed ^ 0x9e3779b9) >>> 0, t: 0, day: 0, money: Math.round(money), satisfaction: BASE.satStart, zeroFor: 0,
-      over: false, won: 0, stations, segments: [], lines: [0, 1, 2].map((id) => ({ id, color: id, stops: [] })), trains: [],
+      over: false, won: 0, stations, segments: [], lines: [0, 1, 2].map((id) => ({ id, color: (id + c.first) % 8, stops: [] })), trains: [],
       flyovers: {}, locks: {}, ownedLines: 3, depot: { regio: 3, express: 0, freight: 0, hsr: 0, railcar: 0 }, depotWagons: 0,
       unlocked, vouchers: { double: 0, tunnel: 0, flyover: 0, hub: 0 }, perks: { patience: 0, doors: 0, signals: 0, fares: 0 },
       offer: null, nextStationAt: BASE.firstStation, nextId: 1,
@@ -361,7 +361,7 @@ export class Game {
   private addLine() {
     const s = this.s;
     if (s.ownedLines >= MAX_LINES) return;
-    s.lines.push({ id: s.ownedLines, color: s.ownedLines, stops: [] });
+    s.lines.push({ id: s.ownedLines, color: (s.ownedLines + this.c.first) % 8, stops: [] });
     s.ownedLines++;
   }
 

@@ -181,6 +181,8 @@ export class Play {
       (this.root.querySelector("#hh") as SVGElement)?.setAttribute("transform", `rotate(${(h % 12) * 30} 14 14)`);
       (this.root.querySelector("#mh") as SVGElement)?.setAttribute("transform", `rotate(${(h % 1) * 360} 14 14)`);
     }
+    const rush = g.isRush() ? "1" : "";
+    if (this.hudCache.rush !== rush) { this.hudCache.rush = rush; this.root.querySelector(".clock")?.classList.toggle("rush", !!rush); }
     const sat = Math.round(s.satisfaction), lvl = sat < 18 ? "bad" : sat < 38 ? "warn" : "";
     if (this.hudCache.sat !== sat + lvl) {
       this.hudCache.sat = sat + lvl;
@@ -490,7 +492,7 @@ export class Play {
     else if (hit.t === "cross") this.open({ t: "cross", key: hit.key });
     else if (hit.t === "train") {
       const t = this.g.s.trains.find((x) => x.id === hit.id);
-      if (t) { this.open({ t: "line", line: t.line, seg: -1 }); this.look.selTrain = t.id; }
+      if (t) { this.open({ t: "line", line: t.line, seg: this.g.trainAt(t)?.seg ?? -1 }); this.look.selTrain = t.id; }
     }
   }
 
@@ -612,6 +614,7 @@ export class Play {
         h += `<button class="btn" data-act="addtrain" data-type="${type}"${fit.ok ? "" : " disabled"}><span>${TRAINS[type].name}<small>${TRAINS[type].about}</small></span><span class="price">${price}</span></button>`;
       }
       h += `</div>`;
+      if (g.lineSteep(line)) h += `<p style="margin-top:6px">This line has steep track: only mountain railcars can run on it. Tap the steep part to build a tunnel for other trains.</p>`;
       const locked = TRAIN_TYPES.filter((t) => !s.unlocked[t] && s.twist !== "regio-only");
       if (locked.length && !g.free) h += `<p style="margin-top:6px">Still to come: ${locked.map((t) => `${TRAINS[t].name} (day ${g.c.unlock[t] + 1})`).join(", ")}.</p>`;
       h += `<div class="lab">Stops</div><div class="stops">`;
@@ -943,7 +946,7 @@ export class Play {
     sendEvent("round-over");
     const show = () => this.openModal(`<h2>${title}</h2><p class="sub">${sub}</p>${extra}
       <div class="stat3"><div><b>${num(st.delivered)}</b><small>carried</small></div><div><b>${pct}%</b><small>on time</small></div><div><b>${num(score)}</b><small>score</small></div></div>
-      <p class="sub" style="margin-bottom:10px">${s.day + 1} days · ${num(st.crates)} crates · ${st.trainsPlaced} trains put into service</p>
+      <p class="sub" style="margin-bottom:10px">${s.day + 1} ${s.day ? "days" : "day"} · ${num(st.crates)} ${st.crates === 1 ? "crate" : "crates"} · ${st.trainsPlaced} ${st.trainsPlaced === 1 ? "train" : "trains"} put into service</p>
       <div class="menu"><button class="btn primary" data-m="again">Play again</button><button class="btn" data-m="poster">Share my network</button><button class="btn ghost" data-m="exit">Back to the board</button></div>`, (act) => {
       if (act === "again") this.o.onAgain();
       else if (act === "exit") this.o.onExit();

@@ -21,9 +21,14 @@ const DARK: Theme = {
   ink: "#f2f4f7", paper: "#10161d", soft: "#7d8794", warn: "#fbbf24", bad: "#ff4d6a", ghost: "#4b5663",
   table: "#05080b", edge: "#5a6878",
 };
-const TINT: Record<Season, [string, string]> = {
-  spring: ["#fbfefa", "#1e2a30"], summer: ["#fffdf3", "#232a2c"], autumn: ["#fdf7ef", "#262829"], winter: ["#f6f9fc", "#1c2733"],
+/** What each season adds to the colour of the land: [colour, how much] in the light look, and the land's colour in the dark look. */
+const TINT: Record<Season, [string, number, string]> = {
+  spring: ["#f4fbef", 0.25, "#1e2a30"], summer: ["#fff7d6", 0.3, "#232a2c"], autumn: ["#f7e6cf", 0.3, "#262829"], winter: ["#eaf2fa", 0.6, "#1c2733"],
 };
+function mix(a: string, b: string, t: number): string {
+  const p = (h: string, i: number) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
+  return "#" + [0, 1, 2].map((i) => Math.round(p(a, i) + (p(b, i) - p(a, i)) * t).toString(16).padStart(2, "0")).join("");
+}
 
 export interface Camera { x: number; y: number; z: number }
 export interface Preview {
@@ -95,6 +100,7 @@ export class Renderer {
   private labelSide = new Map<number, number>();
   private crowdSide = new Map<number, number>();
   private labelFor = "";
+  private lake = "#cfe0ee";
 
   constructor(public canvas: HTMLCanvasElement, public ctx: CanvasRenderingContext2D = canvas.getContext("2d")!) {}
 
@@ -185,9 +191,11 @@ export class Renderer {
     ctx.fillRect(5 / z, 6 / z, g.map.w, g.map.h);
     ctx.save();
     ctx.beginPath(); ctx.rect(0, 0, g.map.w, g.map.h); ctx.clip();
-    ctx.fillStyle = T.sea; ctx.fillRect(0, 0, g.map.w, g.map.h);
+    const tint = TINT[g.season];
+    const sea = look.dark ? T.sea : g.c.sea, lake = look.dark ? T.lake : mix(g.c.sea, "#9fc3e0", 0.35);
+    ctx.fillStyle = sea; ctx.fillRect(0, 0, g.map.w, g.map.h);
     ctx.fillStyle = T.land; ctx.fill(mp.land, "evenodd");
-    ctx.fillStyle = TINT[g.season][look.dark ? 1 : 0]; ctx.fill(mp.country, "evenodd");
+    ctx.fillStyle = look.dark ? tint[2] : mix(g.c.paper, tint[0], tint[1]); ctx.fill(mp.country, "evenodd");
     ctx.fillStyle = g.season === "winter" ? (look.dark ? "#33414f" : "#e9edf1") : T.mountain; ctx.fill(mp.mountains, "evenodd");
     if (z > 0.45) {
       ctx.strokeStyle = g.season === "winter" ? (look.dark ? "#6f8296" : "#b9c4cf") : T.peak;
@@ -197,7 +205,8 @@ export class Renderer {
       for (let i = 0; i < pk.length; i += 2) { ctx.moveTo(pk[i] - 4, pk[i + 1] + 3); ctx.lineTo(pk[i], pk[i + 1] - 3.5); ctx.lineTo(pk[i] + 4, pk[i + 1] + 3); }
       ctx.stroke();
     }
-    ctx.fillStyle = T.lake; ctx.fill(mp.lakes, "evenodd");
+    ctx.fillStyle = lake; ctx.fill(mp.lakes, "evenodd");
+    this.lake = lake;
     ctx.strokeStyle = T.border; ctx.lineWidth = 1.3 / z; ctx.lineJoin = "round"; ctx.stroke(mp.country);
     // Night falls gently on the sheet.
     const h = g.hour, night = h < 5 ? 1 : h < 6.5 ? (6.5 - h) / 1.5 : h > 21 ? Math.min(1, (h - 21) / 1.5) : 0;
@@ -241,7 +250,7 @@ export class Renderer {
           if (kind !== 1) continue;
           ctx.strokeStyle = T.ink; ctx.lineWidth = lw * (seg.double ? 2.1 : 1.75); ctx.lineCap = "butt";
           ctx.beginPath(); this.trace(path, o, a, b); ctx.stroke();
-          ctx.strokeStyle = T.lake; ctx.lineWidth = lw * (seg.double ? 1.7 : 1.3);
+          ctx.strokeStyle = this.lake; ctx.lineWidth = lw * (seg.double ? 1.7 : 1.3);
           ctx.beginPath(); this.trace(path, o, a - 0.5, b + 0.5); ctx.stroke(); ctx.lineCap = "round";
         }
         ctx.strokeStyle = col; ctx.lineWidth = lw * (seg.double ? 1.45 : 1);
@@ -392,7 +401,7 @@ export class Renderer {
       ctx.fill();
       ctx.strokeStyle = t.id === look.selTrain ? T.warn : T.ink; ctx.lineWidth = (t.id === look.selTrain ? 2.6 : 1.5) / z; ctx.stroke();
       // What kind of train it is.
-      ctx.fillStyle = "rgba(255,255,255,.92)";
+      ctx.fillStyle = g.c.band === "dark" ? "rgba(10,14,20,.78)" : "rgba(255,255,255,.92)";
       if (!freightBody && t.type !== "freight" && t.type !== "railcar" && (c > 0 || t.type === "regio")) ctx.fillRect(-hl * 0.72, -hw * 0.62, hl * 1.44, hw * 0.3);
       if (c === 0) {
         if (t.type === "express" || t.type === "hsr") ctx.fillRect(-hl * 0.7, -hw * 0.22, hl * (t.type === "hsr" ? 1.25 : 1.1), hw * 0.44);
