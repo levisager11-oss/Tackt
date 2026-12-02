@@ -333,5 +333,7 @@ describe("Toki", () => {
     const ids = toki.boards.map((b: any) => b.id).filter(Boolean);
     expect(new Set(ids)).toEqual(new Set([...new Set(COUNTRIES.map((c) => c.region)), "daily"]));
     expect(ids.length).toBeLessThanOrEqual(10);
+    // Only the daily challenge is ranked day by day on Toki ("Today").
+    expect(toki.boards.filter((b: any) => b.day_list).map((b: any) => b.id)).toEqual(["daily"]);
   });
 });

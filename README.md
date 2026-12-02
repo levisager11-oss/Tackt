@@ -50,4 +50,6 @@ keeps the achievements in step with `src/achievements.ts`). On Toki, choose **Fr
 settings and pick this repository: Toki then builds and publishes it on every push to the main branch.
 
 Scores: the main list is the sum of a player's best endless score in every country; there is one list
-per part of the world and one for the daily challenge. Easy rounds are not sent.
+per part of the world and one for the daily challenge. Easy rounds are not sent. The daily list has
+`"day_list": true`, so Toki also shows "Today" on it: each player's best of the current UTC day, the
+same day the challenge itself follows.

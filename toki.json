@@ -63,7 +63,8 @@
       "name": "Daily challenge",
       "name_de": "Tägliche Aufgabe",
       "score_order": "high",
-      "score_format": "points"
+      "score_format": "points",
+      "day_list": true
     }
   ],
   "achievements": [
