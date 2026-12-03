@@ -21,6 +21,16 @@ export interface PlayOpts {
   resume?: SavedRun;
   onExit: () => void;
   onAgain: () => void;
+  /** Recording mode only (src/record.ts): the game plays itself for a promo video. */
+  record?: RecordHooks;
+}
+
+export interface RecordHooks {
+  /** Called at the start of every frame. */
+  frame: (p: Play) => void;
+  /** Called when the evening gifts are offered: the hook picks one. */
+  offer: (p: Play) => void;
+  event: (e: SimEvent) => void;
 }
 
 type Hit =
@@ -88,7 +98,7 @@ export class Play {
       this.g.s.events = [];
     } else {
       this.g = new Game(o.map, undefined, { mode: o.mode, difficulty: o.difficulty, seed: o.seed, twist: o.twist });
-      sendEvent("round-start");
+      if (!o.record) sendEvent("round-start");
     }
     this.look = { dark: p.settings.dark, time: 0, selLine: -1, selSeg: -1, selStation: -1, selTrain: -1, preview: null, rings: [], focus: false };
     this.root.append(this.canvas);
@@ -108,9 +118,12 @@ export class Play {
       this.last = performance.now();
       this.raf = requestAnimationFrame((t) => this.frame(t));
     });
-    if (!o.resume) this.intro();
+    if (!o.resume && !o.record) this.intro();
     else if (this.g.s.offer) this.showCards();
+    if (o.record) this.root.classList.add("recording");
   }
+
+  get recording() { return !!this.o.record; }
 
   destroy() {
     this.dead = true;
@@ -753,13 +766,14 @@ export class Play {
     if (!w || !h) return;
     this.r.resize(w, h, Math.min(window.devicePixelRatio || 1, 2.5));
     const wide = w >= 760 && h >= 420;
-    this.r.inset = { top: 62, bottom: wide ? 66 : 108, left: 10, right: 10 };
+    this.r.inset = this.o.record ? { top: 36, bottom: 36, left: 8, right: 8 } : { top: 62, bottom: wide ? 66 : 108, left: 10, right: 10 };
     if (this.auto) this.r.cam = this.r.fit(this.g);
   }
 
   private frame(now: number) {
     if (this.dead) return;
     this.raf = requestAnimationFrame((t) => this.frame(t));
+    this.o.record?.frame(this);
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     this.time += dt;
@@ -780,6 +794,7 @@ export class Play {
     this.tut.update();
     if (this.auto && !this.drag) {
       const t = this.r.fit(g), c = this.r.cam, k = Math.min(1, dt * 3);
+      if (this.o.record) this.onMap(t);
       c.x += (t.x - c.x) * k; c.y += (t.y - c.y) * k; c.z += (t.z - c.z) * k;
     }
     this.look.time = this.time;
@@ -790,9 +805,17 @@ export class Play {
     if (now > this.achAt) { this.achAt = now + 1500; this.checkAch(); }
   }
 
+  /** Recording only: keep the picture on the map, so no empty margin is filmed. */
+  private onMap(t: { x: number; y: number; z: number }) {
+    const { w, h } = this.g.map, vw = this.r.w / t.z, vh = this.r.h / t.z;
+    t.x = vw >= w ? w / 2 : Math.max(vw / 2, Math.min(w - vw / 2, t.x));
+    t.y = vh >= h ? h / 2 : Math.max(vh / 2, Math.min(h - vh / 2, t.y));
+  }
+
   private events() {
     const g = this.g, s = g.s;
     for (const e of s.events as SimEvent[]) {
+      this.o.record?.event(e);
       switch (e.e) {
         case "depart": sound.note("depart", e.line, e.station, e.type === "hsr" || e.type === "express"); break;
         case "arrive": if (e.n > 0) sound.note("arrive", e.line, e.station, false); break;
@@ -876,6 +899,7 @@ export class Play {
   private showCards() {
     const g = this.g, s = g.s;
     if (!s.offer) return;
+    if (this.o.record) { this.o.record.offer(this); return; }
     const first = !getProfile().seen.cards;
     const st = s.stats;
     this.openModal(`<h2>End of day ${s.day}</h2><p class="sub">${first ? "Every evening head office sends a gift. Pick one: it is yours for the rest of the round." : `Carried so far: ${num(st.delivered)} · on time: ${Math.round(g.punctuality() * 100)}%. Pick one.`}</p>

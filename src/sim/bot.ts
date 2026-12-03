@@ -10,7 +10,7 @@ const d2 = (a: Station, b: Station) => Math.hypot(a.x - b.x, a.y - b.y);
 export class Bot {
   private last = -9;
   /** 0 … 1: how much of its money the bot is willing to spend on more trains. */
-  constructor(private g: Game, private skill = 1) {}
+  constructor(protected g: Game, private skill = 1) {}
 
   act() {
     const g = this.g, s = g.s;
@@ -30,9 +30,9 @@ export class Bot {
     g.pick(best);
   }
 
-  private onLine(id: number): Line[] { return this.g.s.lines.filter((l) => l.stops.includes(id)); }
+  protected onLine(id: number): Line[] { return this.g.s.lines.filter((l) => l.stops.includes(id)); }
 
-  private connect() {
+  protected connect() {
     const g = this.g, s = g.s;
     const open = s.stations.filter((x) => x.open);
     const loose = open.filter((x) => !this.onLine(x.id).length);
@@ -91,7 +91,7 @@ export class Bot {
     }
   }
 
-  private staff() {
+  protected staff() {
     const g = this.g, s = g.s;
     for (const line of s.lines) {
       if (line.stops.length < 2) continue;
@@ -116,7 +116,7 @@ export class Bot {
     }
   }
 
-  private relieve() {
+  protected relieve() {
     const g = this.g, s = g.s;
     const loose = s.stations.some((x) => x.open && x.kind !== "cargo" && !this.onLine(x.id).length);
     const reserve = 60 + 140 * (1 - this.skill) + (loose ? g.price("line") + 80 : 0);

@@ -41,7 +41,10 @@ async function start(s: Start) {
 const old = loadRun();
 if (old && old.state.v !== SAVE_VERSION) saveRun(null);
 
-showBoard();
+const params = new URLSearchParams(location.search);
+// ?record=1: the game plays itself for a promo video (record.ts). Everyone else gets the game.
+if (params.get("record") === "1") void import("./record").then((r) => r.record(params, { app, loadMap }));
+else showBoard();
 // For trying things out while developing: a computer player.
 if (import.meta.env.DEV) void import("./sim/bot").then((m) => { (window as unknown as { __Bot?: unknown }).__Bot = m.Bot; });
 window.addEventListener("pagehide", () => play?.save());

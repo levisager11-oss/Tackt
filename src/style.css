@@ -240,3 +240,6 @@ svg { display: block; }
   .cards { grid-template-columns: repeat(3, 1fr); }
   .card { min-height: 0; }
 }
+
+/* Recording mode: nothing but the map is filmed, but keep the page free of interface too. */
+.play.recording .top, .play.recording .bottom, .play.recording .toasts, .play.recording .note, .play.recording .modal { display: none; }
