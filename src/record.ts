@@ -12,7 +12,7 @@ import { Play } from "./ui/play";
 const SCENES = [
   { id: 0, name: "first-lines", about: "A fresh country map with three stations: lines are drawn from station to station by a finger, the first trains leave, and every few moments a new station opens and gets connected." },
   { id: 1, name: "rush-hour", about: "A grown network just as the morning rush begins: travellers pile up at the stations, trains fill, and new lines and trains keep being added." },
-  { id: 2, name: "bullet-trains", about: "A free-build network of double track and big hubs, with fast high-speed trains racing between the cities and Regios stopping everywhere." },
+  { id: 2, name: "big-network", about: "A big free-build network: hub stations, double track on every line and plenty of trains running on it, with new stations still being connected." },
   { id: 3, name: "mountain-lines", about: "A grown network in winter: mountain railcars climb to the peaks, tunnels cut through the ranges and the crowds head for the slopes." },
 ];
 

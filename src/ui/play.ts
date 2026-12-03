@@ -114,7 +114,7 @@ export class Play {
     requestAnimationFrame(() => {
       this.resize();
       if (o.resume?.cam) { this.r.cam = { x: o.resume.cam.x, y: o.resume.cam.y, z: o.resume.cam.z }; this.auto = o.resume.cam.auto; }
-      else this.r.cam = this.r.fit(this.g);
+      else this.r.cam = this.fitCam();
       this.last = performance.now();
       this.raf = requestAnimationFrame((t) => this.frame(t));
     });
@@ -767,7 +767,7 @@ export class Play {
     this.r.resize(w, h, Math.min(window.devicePixelRatio || 1, 2.5));
     const wide = w >= 760 && h >= 420;
     this.r.inset = this.o.record ? { top: 36, bottom: 36, left: 8, right: 8 } : { top: 62, bottom: wide ? 66 : 108, left: 10, right: 10 };
-    if (this.auto) this.r.cam = this.r.fit(this.g);
+    if (this.auto) this.r.cam = this.fitCam();
   }
 
   private frame(now: number) {
@@ -793,8 +793,7 @@ export class Play {
     }
     this.tut.update();
     if (this.auto && !this.drag) {
-      const t = this.r.fit(g), c = this.r.cam, k = Math.min(1, dt * 3);
-      if (this.o.record) this.onMap(t);
+      const t = this.fitCam(), c = this.r.cam, k = Math.min(1, dt * (this.o.record ? 0.45 : 3));
       c.x += (t.x - c.x) * k; c.y += (t.y - c.y) * k; c.z += (t.z - c.z) * k;
     }
     this.look.time = this.time;
@@ -803,6 +802,21 @@ export class Play {
     if (this.panel && !this.panelBusy && Math.floor(this.time * 3) !== Math.floor((this.time - dt) * 3)) this.renderPanel();
     if (now > this.saveAt) { this.saveAt = now + 12000; if (this.speed > 0) this.save(); }
     if (now > this.achAt) { this.achAt = now + 1500; this.checkAch(); }
+  }
+
+  /** The camera that shows everything: in recording mode close on the network, filling the portrait height. */
+  private fitCam() {
+    if (!this.o.record) return this.r.fit(this.g);
+    const r = this.r, open = this.g.s.stations.filter((x) => x.open);
+    let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+    for (const st of open) { a = Math.min(a, st.x); b = Math.min(b, st.y); c = Math.max(c, st.x); d = Math.max(d, st.y); }
+    if (!open.length) return r.fit(this.g);
+    const iw = r.w - r.inset.left - r.inset.right, ih = r.h - r.inset.top - r.inset.bottom;
+    const zw = (iw - 110) / Math.max(1, c - a), zh = (ih - 130) / Math.max(1, d - b);
+    const z = Math.max(Math.min(zw, zh), Math.min(zh, zw * 1.6, 4.5));
+    const t = { z, x: (a + c) / 2, y: (b + d) / 2 };
+    this.onMap(t);
+    return t;
   }
 
   /** Recording only: keep the picture on the map, so no empty margin is filmed. */
