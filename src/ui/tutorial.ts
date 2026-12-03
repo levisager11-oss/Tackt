@@ -66,6 +66,7 @@ export class Tutorial {
 
   /** A one-off tip. Shown once per player. */
   hint(id: string) {
+    if (this.p.recording) return;
     if (!TIPS[id] || getProfile().seen["tip-" + id] || this.tips.includes(id) || this.tip === id) return;
     this.tips.push(id);
   }
