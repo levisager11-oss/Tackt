@@ -4,6 +4,7 @@ export interface Ach { id: string; name: string; name_de: string; description: s
 
 export const ACHIEVEMENTS: Ach[] = [
   // Getting around
+  { id: "all-aboard", name: "All aboard", name_de: "Alle einsteigen", description: "Finish the guided first line in Luxembourg.", description_de: "Schliess die geführte erste Linie in Luxemburg ab.", icon: "🚂" },
   { id: "first-departure", name: "First departure", name_de: "Erste Abfahrt", description: "Earn your first star.", description_de: "Hol deinen ersten Stern.", icon: "🚆" },
   { id: "three-stars", name: "Right on time", name_de: "Pünktlich wie die Bahn", description: "Earn three stars in any country.", description_de: "Hol in einem Land drei Sterne.", icon: "⭐" },
   { id: "europe-pass", name: "Europe pass", name_de: "Europa-Pass", description: "Earn a star in all six European countries.", description_de: "Hol in allen sechs Ländern Europas einen Stern.", icon: "🇪🇺" },
@@ -33,4 +34,8 @@ export const ACHIEVEMENTS: Ach[] = [
   { id: "ten-thousand", name: "Ten thousand journeys", name_de: "Zehntausend Fahrten", description: "Carry 10,000 travellers in total.", description_de: "Befördere insgesamt 10'000 Fahrgäste.", icon: "🎫" },
   { id: "fleet-100", name: "Fleet of a hundred", name_de: "Hundert Züge", description: "Put 100 trains into service in total.", description_de: "Setz insgesamt 100 Züge ein.", icon: "🚉" },
   { id: "regular", name: "Regular", name_de: "Stammgast", description: "Finish 25 rounds.", description_de: "Beende 25 Runden.", icon: "☕" },
+  // New in 2.0
+  { id: "ferry-tale", name: "Ferry tale", name_de: "Fährmann", description: "Take trains across the water by ferry 50 times in one round.", description_de: "Bring in einer Runde 50-mal Züge per Fähre übers Wasser.", icon: "⛴️" },
+  { id: "far-and-wide", name: "Far and wide", name_de: "Weit und breit", description: "Earn a star in Norway, Java and Argentina.", description_de: "Hol in Norwegen, Java und Argentinien einen Stern.", icon: "🗺️" },
+  { id: "on-the-map", name: "On the map", name_de: "Auf der Karte", description: "Publish one of your networks on Toki.", description_de: "Veröffentliche eines deiner Netze auf Toki.", icon: "📌" },
 ];

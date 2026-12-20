@@ -5,22 +5,30 @@ import { sound } from "../audio/sound";
 import { Renderer, type Look, type Preview } from "../render/renderer";
 import { Game, type Plan } from "../sim/game";
 import { nearestOn } from "../sim/geom";
+import { networkOf } from "../sim/network";
 import {
-  BASE, COUNTRIES, DAILY_DAYS, DAY, DIFF, KIND_NAME, LINE_COLORS, LINE_NAMES, MAX_LINES, STEP, TRAINS, cardById, twistById,
+  BASE, COUNTRIES, DAILY_DAYS, DAY, DIFF, FIRST_TWELVE, GUIDE_TARGET, KIND_NAME, LINE_COLORS, LINE_NAMES, MAX_LINES, NEW_LANDS, STEP, TRAINS,
+  cardById, countryById, twistById,
 } from "../sim/rules";
 import { PASSENGER_KINDS, TRAIN_TYPES, type Difficulty, type MapData, type Mode, type Result, type SimEvent, type State, type TrainType } from "../sim/types";
-import { getProfile, recordDaily, recordEndless, saveProfile, saveRun, today, totalStars, unlock, type SavedRun } from "../store";
-import { sendEvent } from "../toki";
+import { getProfile, recordDaily, recordEndless, saveProfile, saveRun, sendStars, today, totalStars, unlock, type NetInfo, type SavedRun } from "../store";
+import { creations, sendEvent, shareError, shareState } from "../toki";
 import { ICON, el, esc, kindIcon, num } from "./dom";
 import { helpHtml } from "./help";
-import { makePoster, sharePoster } from "./share";
+import { makePoster, makeThumb, sharePoster } from "./share";
 import { Tutorial } from "./tutorial";
 
 export interface PlayOpts {
   map: MapData; mode: Mode; difficulty: Difficulty; seed: number; twist?: string;
   resume?: SavedRun;
+  /** A round built beforehand (a network opened from Toki). */
+  game?: Game;
+  /** The published network this round is a copy of. */
+  net?: NetInfo;
   onExit: () => void;
   onAgain: () => void;
+  /** After the guided first line: on to the first real country. */
+  onNext?: () => void;
   /** Recording mode only (src/record.ts): the game plays itself for a promo video. */
   record?: RecordHooks;
 }
@@ -86,6 +94,7 @@ export class Play {
   /** How many stars the player had when the round began (to say which countries it opened). */
   private starsAtStart = 0;
   private ro: ResizeObserver;
+  private net: NetInfo | undefined;
   private onKey = (e: KeyboardEvent) => this.key(e);
   private onHide = () => { if (document.hidden) { this.save(); sound.sleep(); } else sound.wake(); };
 
@@ -96,10 +105,14 @@ export class Play {
     if (o.resume) {
       this.g = new Game(o.map, o.resume.state);
       this.g.s.events = [];
+    } else if (o.game) {
+      this.g = o.game;
+      sendEvent("round-start");
     } else {
       this.g = new Game(o.map, undefined, { mode: o.mode, difficulty: o.difficulty, seed: o.seed, twist: o.twist });
-      if (!o.record) sendEvent("round-start");
+      if (!o.record) sendEvent(o.mode === "guide" ? "guide-start" : "round-start");
     }
+    this.net = o.net ?? o.resume?.net;
     this.look = { dark: p.settings.dark, time: 0, selLine: -1, selSeg: -1, selStation: -1, selTrain: -1, preview: null, rings: [], focus: false };
     this.root.append(this.canvas);
     this.build();
@@ -191,6 +204,7 @@ export class Play {
     this.set("h-ot", s.stats.delivered ? Math.round(g.punctuality() * 100) + "%" : "");
     this.set("h-money", g.free ? "∞" : num(Math.floor(s.money)));
     if (s.mode === "campaign") this.set("h-goal", s.won >= 3 ? "★★★" : `/ ${num(g.c.target[s.won])} ${"★".repeat(s.won + 1)}`);
+    if (s.mode === "guide") this.set("h-goal", `/ ${GUIDE_TARGET}`);
     const key = `${Math.round(h * 12)}`;
     if (this.hudCache.clock !== key) {
       this.hudCache.clock = key;
@@ -263,6 +277,7 @@ export class Play {
       return r;
     }) as Plan;
     if (res.ok && res.cost) this.say(`Built for ${res.cost}.`);
+    if (res.ok && this.g.s.segments.some((x) => x.ferry)) this.tut.hint("ferry");
     return res;
   }
 
@@ -275,7 +290,8 @@ export class Play {
     let plan = g.planLine(line, stops);
     if (!plan.ok && plan.needTunnel) plan = g.planLine(line, stops, true);
     if (!plan.ok || !plan.cost) { then?.(this.setLine(line, stops).ok); return; }
-    const what = plan.needTunnel ? (plan.lay?.some((x) => x.bridge) ? "a tunnel and a bridge" : "a tunnel") : "a bridge";
+    const water = plan.lay?.some((x) => x.ferry) ? "a ferry" : "a bridge";
+    const what = plan.needTunnel ? (plan.lay?.some((x) => x.bridge) ? "a tunnel and " + water : "a tunnel") : water;
     const was = this.speed;
     this.openModal(`<h2>Build ${what}?</h2><p class="sub">This change needs ${what}. It costs <b>${plan.cost}</b>; you have ${num(Math.floor(g.s.money))}.</p>
       <div class="menu"><button class="btn primary" data-m="yes">Build for ${plan.cost}</button><button class="btn" data-m="no">Leave it</button></div>`, (act) => {
@@ -449,7 +465,7 @@ export class Play {
     if (real.length >= 2 && real.join() !== d.base.join()) {
       let plan = g.planLine(d.line, real);
       if (!plan.ok && plan.needTunnel) { plan = g.planLine(d.line, real, true); d.tunnel = true; if (plan.ok) note = `Tunnel ${plan.cost}`; }
-      else if (plan.ok && plan.cost) note = `Bridge ${plan.cost}`;
+      else if (plan.ok && plan.cost) note = `${plan.lay?.some((x) => x.ferry) ? "Ferry" : "Bridge"} ${plan.cost}`;
       if (!plan.ok) { ok = false; note = plan.why ?? ""; }
     }
     const pv: Preview = { line: d.line, stops: real, ok, note };
@@ -606,12 +622,14 @@ export class Play {
     const a = s.stations[seg.a], b = s.stations[seg.b];
     const km = Math.round(path.len * g.map.km / 5) * 5;
     const bits = [seg.double ? "double track" : "single track", `${num(km)} km`];
-    if (path.water > 0) bits.push("bridge");
-    if (path.mountain > 0) bits.push(seg.tunnel ? "tunnel" : "steep");
-    let h = `<div class="lab">Track · ${esc(a.name)} – ${esc(b.name)}</div><p>${bits.join(" · ")}${!seg.double ? ". Trains going opposite ways take turns." : ""}${g.isSteep(seg) ? " Only mountain railcars climb steep track." : ""}</p><div class="row">`;
+    if (path.water > 0) bits.push(seg.ferry ? "ferry" : "bridge");
+    if (path.mountain > 0) bits.push(seg.tunnel ? "tunnel" : path.volcano > 0 ? "volcano" : "steep");
+    const hot = path.volcano > 0 && !seg.tunnel;
+    let h = `<div class="lab">Track · ${esc(a.name)} – ${esc(b.name)}</div><p>${bits.join(" · ")}${!seg.double ? ". Trains going opposite ways take turns." : ""}${g.isSteep(seg) ? " Only mountain railcars climb steep track." : ""}${hot ? " No tunnel goes through a volcano." : ""}${seg.ferry ? " Trains cross slowly by ferry; a bridge lets them run at full speed." : ""}</p><div class="row">`;
     if (!seg.double) h += `<button class="btn small primary" data-act="double" data-id="${seg.id}"${s.twist === "single-track" ? " disabled" : ""}>Double track <span class="price">${s.vouchers.double > 0 ? "voucher" : this.money(g.price("double", seg))}</span></button>`;
     else h += `<button class="btn small ghost" data-act="undouble" data-id="${seg.id}">Remove second track <span class="price">+${Math.round(seg.paidDouble / 2)}</span></button>`;
-    if (path.mountain > 0 && !seg.tunnel) h += `<button class="btn small primary" data-act="tunnel" data-id="${seg.id}"${s.twist === "no-tunnels" ? " disabled" : ""}>Tunnel <span class="price">${s.vouchers.tunnel > 0 ? "voucher" : this.money(g.price("tunnel", seg))}</span></button>`;
+    if (seg.ferry) h += `<button class="btn small primary" data-act="bridge" data-id="${seg.id}">Bridge <span class="price">${this.money(g.price("bridge", seg))}</span></button>`;
+    if (path.mountain > 0 && !seg.tunnel && !hot) h += `<button class="btn small primary" data-act="tunnel" data-id="${seg.id}"${s.twist === "no-tunnels" ? " disabled" : ""}>Tunnel <span class="price">${s.vouchers.tunnel > 0 ? "voucher" : this.money(g.price("tunnel", seg))}</span></button>`;
     if (!g.segUsed(seg)) h += `<button class="btn small ghost" data-act="rmtrack" data-id="${seg.id}">Remove track <span class="price">+${Math.round((seg.paidBridge + seg.paidDouble + seg.paidTunnel) / 2)}</span></button>`;
     return h + "</div>";
   }
@@ -738,6 +756,7 @@ export class Play {
       case "double": { const r = this.act(() => g.upgrade(id, "double")); if (r.ok) this.tut.did("double"); break; }
       case "undouble": this.act(() => g.demolish(id, "double")); break;
       case "tunnel": this.act(() => g.upgrade(id, "tunnel")); break;
+      case "bridge": this.act(() => g.upgrade(id, "bridge")); break;
       case "rmtrack": if (this.act(() => g.demolish(id, "track")).ok) this.closePanel(); break;
       case "hub": this.act(() => g.makeHub(id)); break;
       case "fly": this.act(() => g.flyover(b.dataset.key!)); break;
@@ -806,6 +825,21 @@ export class Play {
 
   /** The camera that shows everything: in recording mode close on the network, filling the portrait height. */
   private fitCam() {
+    if (this.g.s.mode === "guide") {
+      // The guided first line shows its whole small country, below the coach's bubble where there is room for that.
+      const r = this.r, top = r.inset.top;
+      const coach = this.root.querySelector(".coach")?.getBoundingClientRect().bottom ?? 0;
+      if (r.h >= 560 && coach) r.inset.top = Math.max(top, coach - this.root.getBoundingClientRect().top + 6);
+      // Frame the stations it opens, with room round them.
+      const order = this.g.c.order ?? [];
+      let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+      for (const st of this.g.s.stations) if (st.open || order.includes(st.name)) { a = Math.min(a, st.x); b = Math.min(b, st.y); c = Math.max(c, st.x); d = Math.max(d, st.y); }
+      const pad = 70, iw = Math.max(80, r.w - r.inset.left - r.inset.right), ih = Math.max(80, r.h - r.inset.top - r.inset.bottom);
+      const z = Math.min(iw / (c - a + pad * 2), ih / (d - b + pad * 2), 3.2);
+      const cam = { z, x: (a + c) / 2 - (r.inset.left - r.inset.right) / 2 / z, y: (b + d) / 2 - (r.inset.top - r.inset.bottom) / 2 / z };
+      r.inset.top = top;
+      return cam;
+    }
     if (!this.o.record) return this.r.fit(this.g);
     const r = this.r, open = this.g.s.stations.filter((x) => x.open);
     let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
@@ -848,9 +882,11 @@ export class Play {
         case "unlock":
           this.say(`Now in service: ${TRAINS[e.type].name} trains. ${TRAINS[e.type].about}`, "good"); sound.ui("unlock"); this.tut.hint(e.type);
           break;
-        case "season": this.say(`${SEASON_NAME[e.season]} timetable now in force.${e.season === "summer" ? " More travellers for the resorts." : e.season === "winter" ? " More travellers for the peaks." : ""}`); this.tut.hint("season"); break;
+        case "season":
+          this.say(`${SEASON_NAME[e.season]} timetable now in force.${e.season === "summer" ? " More travellers for the resorts." : e.season === "winter" ? " More travellers for the peaks." : ""}${e.season === "autumn" && g.c.mods.harvest ? " Harvest time: crates pay double." : ""}${e.season === "winter" && g.c.mods.winterSlow < 1 ? " Snow slows the trains outside tunnels." : ""}`);
+          this.tut.hint(e.season === "autumn" && g.c.mods.harvest ? "harvest" : "season"); break;
         case "cargo": sound.ui("coin"); break;
-        case "star": this.keepStars(); this.say(`${"★".repeat(e.n)} ${e.n === 1 ? "Target reached. Carry on for more stars." : e.n === 2 ? "Two stars. One more to go." : "Three stars!"}`, "good"); sound.ui("star"); break;
+        case "star": if (s.mode === "guide") break; this.keepStars(); this.say(`${"★".repeat(e.n)} ${e.n === 1 ? "Target reached. Carry on for more stars." : e.n === 2 ? "Two stars. One more to go." : "Three stars!"}`, "good"); sound.ui("star"); break;
         case "day": sound.ui("day"); break;
         default: break;
       }
@@ -871,7 +907,8 @@ export class Play {
     if (s.won > (p.stars[s.country] ?? 0)) p.stars[s.country] = s.won;
     if (s.difficulty === "hard" && s.won > (p.hard[s.country] ?? 0)) p.hard[s.country] = s.won;
     saveProfile();
-    sendEvent("star-" + s.country); sendEvent("stars-" + s.won);
+    sendStars(p);
+    sendEvent("star-" + s.country);
   }
 
   // ───────────────────────── things in front ─────────────────────────
@@ -894,7 +931,19 @@ export class Play {
 
   private intro() {
     const g = this.g, s = g.s;
+    if (s.mode === "guide") { this.tut.startGuide(); return; }
     if (this.tut.wantsIntro()) { this.tut.start(); return; }
+    if (this.net) {
+      const net = this.net;
+      this.openModal(`<h2>${esc(net.name)}</h2><p class="sub">A network by ${esc(net.by)} in ${esc(g.c.name)}.</p>
+        <div class="rule"><b>Your own copy</b>Look around, change anything you like and publish your version. Free build: no money, no losing.</div>
+        <div class="menu"><button class="btn primary" data-m="go">Start</button>${net.mine ? "" : `<button class="btn" data-m="report">Report this network</button>`}<button class="btn ghost" data-m="back">Back to the board</button></div>`, (act) => {
+        if (act === "back") this.o.onExit();
+        else if (act === "report") creations.report(net.id).catch(() => { /* Toki shows its own window */ });
+        else this.closeModal();
+      });
+      return;
+    }
     const tw = twistById(s.twist);
     const title = s.mode === "daily" ? "Daily challenge" : s.mode === "free" ? "Free build" : s.mode === "campaign" ? "Campaign" : "Endless";
     const goal = s.mode === "campaign" ? `Carry <b>${num(g.c.target[0])}</b> travellers for one star, ${num(g.c.target[1])} for two, ${num(g.c.target[2])} for three. The round ends if satisfaction stays at zero.`
@@ -906,7 +955,9 @@ export class Play {
       ${tw ? `<div class="rule"><b>Today: ${esc(tw.name)}</b>${esc(tw.text)}</div>` : ""}
       <p class="sub">${goal}</p>
       <div class="menu"><button class="btn primary" data-m="go">Start</button><button class="btn ghost" data-m="back">Back to the board</button></div>`, (act) => {
-      if (act === "back") this.o.onExit(); else this.closeModal();
+      if (act === "back") { this.o.onExit(); return; }
+      this.closeModal();
+      if (g.map.volcanoes) this.tut.hint("volcano");
     });
   }
 
@@ -931,7 +982,7 @@ export class Play {
 
   private showMenu() {
     const g = this.g, s = g.s, p = getProfile();
-    const was = this.speed;
+    const was = this.speed, guide = s.mode === "guide";
     this.speed = 0;
     const draw = () => {
       this.openModal(`<h2>Paused</h2><p class="sub">${esc(g.c.name)} · day ${s.day + 1} · ${num(s.stats.delivered)} carried</p>
@@ -944,10 +995,12 @@ export class Play {
             <button class="btn${p.settings.dark ? " on" : ""}" data-m="dark">${ICON.moon.replace("<svg", '<svg width="20" height="20"')}Dark</button>
           </div>
           <button class="btn" data-m="help">How to play</button>
-          <button class="btn" data-m="poster">Share my network</button>
+          ${guide ? "" : `<button class="btn" data-m="poster">Share my network</button>`}
+          ${g.free && shareState() === "ready" ? `<button class="btn" data-m="publish">${ICON.globe.replace("<svg", '<svg width="18" height="18"')}Publish on Toki</button>` : ""}
+          ${this.net ? (this.net.mine ? `<button class="btn" data-m="takedown">Take “${esc(this.net.name)}” down from Toki</button>` : `<button class="btn" data-m="report">Report “${esc(this.net.name)}”</button>`) : ""}
           ${g.free || s.mode === "endless" ? `<button class="btn" data-m="end">${g.free ? "Finish" : "End the round and score"}</button>` : ""}
           <button class="btn" data-m="again">Start over</button>
-          <button class="btn ghost" data-m="quit">Save and leave</button>
+          <button class="btn ghost" data-m="quit">${guide ? "Leave the guide" : "Save and leave"}</button>
         </div>`, (act, b) => {
         switch (act) {
           case "resume": this.closeModal(); this.speed = was; break;
@@ -957,8 +1010,11 @@ export class Play {
           case "dark": p.settings.dark = !p.settings.dark; this.look.dark = p.settings.dark; this.root.classList.toggle("dark", p.settings.dark); saveProfile(); draw(); break;
           case "help": this.openModal(helpHtml() + `<div class="menu" style="margin-top:12px"><button class="btn primary" data-m="back">Back</button></div>`, () => draw()); break;
           case "poster": this.showPoster(() => draw()); break;
+          case "publish": this.publish(() => draw()); break;
+          case "report": if (this.net) creations.report(this.net.id).catch(() => { /* Toki shows its own window */ }); break;
+          case "takedown": if (this.net) this.takeDown(() => draw()); break;
           case "end": this.closeModal(); s.over = true; this.finish(); break;
-          case "again": saveRun(null); this.o.onAgain(); break;
+          case "again": if (!guide) saveRun(null); this.o.onAgain(); break;
           case "quit": this.save(); this.o.onExit(); break;
         }
       });
@@ -986,11 +1042,30 @@ export class Play {
     this.closePanel(); this.stopTapEdit();
     const g = this.g, s = g.s, p = getProfile(), st = s.stats;
     const score = g.score(), pct = Math.round(g.punctuality() * 100);
-    saveRun(null);
+    if (s.mode !== "guide") saveRun(null);
     // Free build is for building, not for collecting: it does not count towards the totals.
     if (!g.free) { p.totals.travellers += st.delivered; p.totals.trains += st.trainsPlaced; p.totals.rounds++; }
     let title = "Service suspended", sub = "Satisfaction stayed at zero for too long.", extra = "";
     const lost = s.satisfaction <= 0 && s.zeroFor >= BASE.zeroGrace;
+    if (s.mode === "guide") {
+      const first = !p.seen.guide;
+      p.seen.guide = 1;
+      sendEvent("guide-done");
+      saveProfile();
+      this.checkAch(true);
+      sound.ui("star");
+      const next = countryById("ch");
+      this.openModal(`<h2>First line complete!</h2><p class="sub">You drew a line, put trains on it and carried ${num(st.delivered)} travellers. Every country works like this, with a twist of its own.</p>
+        <div class="bigstars">🚂</div>
+        ${first ? `<div class="rule"><b>Achievement</b>All aboard</div>` : ""}
+        <div class="rule"><b>Next stop: ${esc(next.name)}</b>Your first real country. Carry ${num(next.target[0])} travellers for a star; stars open new countries.</div>
+        <div class="menu"><button class="btn primary" data-m="next">On to ${esc(next.name)}</button><button class="btn" data-m="again">Practise again</button><button class="btn ghost" data-m="exit">Back to the board</button></div>`, (act) => {
+        if (act === "next") (this.o.onNext ?? this.o.onExit)();
+        else if (act === "again") this.o.onAgain();
+        else this.o.onExit();
+      });
+      return;
+    }
     if (s.mode === "campaign") {
       this.keepStars();
       if (s.won >= 3) { title = "Destination reached"; sub = "Three stars. This network runs like clockwork."; }
@@ -1015,13 +1090,14 @@ export class Play {
     saveProfile();
     this.checkAch(true);
     sound.ui(s.won || !lost ? "star" : "over");
-    sendEvent("round-over");
+    const canPublish = shareState() === "ready" && s.lines.some((l) => l.stops.length > 1);
     const show = () => this.openModal(`<h2>${title}</h2><p class="sub">${sub}</p>${extra}
       <div class="stat3"><div><b>${num(st.delivered)}</b><small>carried</small></div><div><b>${pct}%</b><small>on time</small></div><div><b>${num(score)}</b><small>score</small></div></div>
       <p class="sub" style="margin-bottom:10px">${s.day + 1} ${s.day ? "days" : "day"} · ${num(st.crates)} ${st.crates === 1 ? "crate" : "crates"} · ${st.trainsPlaced} ${st.trainsPlaced === 1 ? "train" : "trains"} put into service</p>
-      <div class="menu"><button class="btn primary" data-m="again">Play again</button><button class="btn" data-m="poster">Share my network</button><button class="btn ghost" data-m="exit">Back to the board</button></div>`, (act) => {
+      <div class="menu"><button class="btn primary" data-m="again">Play again</button>${canPublish ? `<button class="btn" data-m="publish">${ICON.globe.replace("<svg", '<svg width="18" height="18"')}Publish on Toki</button>` : ""}<button class="btn" data-m="poster">Share my network</button><button class="btn ghost" data-m="exit">Back to the board</button></div>`, (act) => {
       if (act === "again") this.o.onAgain();
       else if (act === "exit") this.o.onExit();
+      else if (act === "publish") this.publish(show);
       else this.showPoster(show);
     });
     show();
@@ -1030,11 +1106,49 @@ export class Play {
   // ───────────────────────── keeping things ─────────────────────────
 
   save() {
-    if (this.ended || this.dead || this.g.s.over) return;
+    if (this.ended || this.dead || this.g.s.over || this.g.s.mode === "guide") return;
     if (this.g.s.t < 1 && !this.g.s.segments.length) return;
     const s = this.g.snapshot();
     s.events = [];
-    saveRun({ state: s, cam: { ...this.r.cam, auto: this.auto }, speed: this.lastSpeed, day: this.o.resume?.day ?? (s.mode === "daily" ? today() : undefined) });
+    saveRun({ state: s, cam: { ...this.r.cam, auto: this.auto }, speed: this.lastSpeed, day: this.o.resume?.day ?? (s.mode === "daily" ? today() : undefined), net: this.net });
+  }
+
+  // ───────────────────────── networks on Toki ─────────────────────────
+
+  /** Publishes this network as a Toki creation, so others can open it and build on a copy. */
+  private publish(back: () => void) {
+    const g = this.g;
+    if (!g.s.lines.some((l) => l.stops.length > 1)) { this.say("Draw a line first.", "bad"); return; }
+    const pic = makeThumb(g, getProfile().settings.dark);
+    let name = (this.net && !this.net.mine ? this.net.name : `${g.c.name} network`).slice(0, 40), busy = false;
+    const data = JSON.stringify(networkOf(g));
+    const draw = (msg = "", done = false) => this.openModal(`<h2>${done ? "Published" : "Publish on Toki"}</h2><p class="sub">${done ? esc(msg) : "Other players can open your network, look at it and build on their own copy."}</p>
+      <img class="thumb" src="${pic}" alt="">
+      ${done ? "" : `<input class="field" maxlength="40" value="${esc(name)}" data-m="name" aria-label="Name of the network" enterkeyhint="done">${msg ? `<p class="sub" style="color:var(--red)">${esc(msg)}</p>` : ""}`}
+      <div class="menu">${done ? "" : `<button class="btn primary" data-m="go"${busy ? " disabled" : ""}>${busy ? "Publishing…" : "Publish"}</button>`}<button class="btn${done ? " primary" : ""}" data-m="back">${done ? "Done" : "Back"}</button></div>`, (act, b) => {
+      if (act === "name") { name = (b as HTMLInputElement).value; return; }
+      if (act === "back") { back(); return; }
+      if (act !== "go" || busy) return;
+      const clean = name.replace(/\s+/g, " ").trim();
+      if (!clean) { draw("Give your network a name."); return; }
+      busy = true; draw();
+      creations.publish(clean, data, pic, this.net?.id ?? null).then(() => {
+        busy = false;
+        if (unlock("on-the-map")) saveProfile();
+        draw(`“${clean}” is on Toki now. Find it under Networks on the board.`, true);
+      }).catch((e) => { busy = false; draw(shareError(e)); });
+    });
+    draw();
+  }
+
+  private takeDown(back: () => void) {
+    const net = this.net;
+    if (!net) return;
+    this.openModal(`<h2>Take it down?</h2><p class="sub">“${esc(net.name)}” will no longer be shown to anyone. Your round here stays.</p>
+      <div class="menu"><button class="btn red" data-m="yes">Take it down</button><button class="btn" data-m="no">Keep it</button></div>`, (act) => {
+      if (act !== "yes") { back(); return; }
+      creations.takeDown(net.id).then(() => { this.net = undefined; this.say("Taken down."); back(); }).catch((e) => { this.say(shareError(e), "bad"); back(); });
+    });
   }
 
   private checkAch(end = false) {
@@ -1048,10 +1162,12 @@ export class Play {
     give("heavy-haul", st.crates >= 200);
     give("bullet", s.trains.filter((t) => t.type === "hsr").length >= 3);
     give("cog-and-rack", st.peaks >= 50);
+    give("ferry-tale", st.ferries >= 50);
     if (!g.free) {
       give("on-the-dot", st.bestDayPunctual >= 0.95);
       give("rush-hour-hero", Math.max(st.dayBestDelivered, st.dayDelivered) >= 300);
       if (s.mode === "endless" && DIFF[s.difficulty].ranked) { give("thousand-club", g.score() >= 1000); give("five-thousand", g.score() >= 5000); }
+      if (s.mode === "guide") give("all-aboard", s.won >= 1);
       if (s.mode === "campaign") {
         give("first-departure", s.won >= 1);
         give("three-stars", s.won >= 3);
@@ -1066,8 +1182,10 @@ export class Play {
       give("asia-pass", star(["jp", "in"]));
       give("americas-pass", star(["br", "us"]));
       give("southern-pass", star(["za", "au"]));
-      give("world-tour", star(COUNTRIES.map((c) => c.id)));
-      give("gold-standard", COUNTRIES.every((c) => (p.stars[c.id] ?? 0) >= 3));
+      // The "all twelve" badges count the countries the game opened with.
+      give("world-tour", star(FIRST_TWELVE));
+      give("gold-standard", FIRST_TWELVE.every((id) => (p.stars[id] ?? 0) >= 3));
+      give("far-and-wide", star(NEW_LANDS));
       give("daily-7", p.dailyDays.length >= 7);
       give("ten-thousand", p.totals.travellers >= 10000);
       give("fleet-100", p.totals.trains >= 100);

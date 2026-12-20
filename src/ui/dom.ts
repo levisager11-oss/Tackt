@@ -30,6 +30,7 @@ export const ICON = {
   help: svg('<circle cx="12" cy="12" r="9"/><path d="M9.500 9.300a2.600 2.600 0 1 1 3.700 2.400c-.8.400-1.200 1-1.200 1.800"/><path d="M12 17h.01"/>'),
   medal: svg('<circle cx="12" cy="14" r="5.500"/><path d="M8.500 9.500 6 3h4l2 4 2-4h4l-2.500 6.500"/>'),
   share: svg('<path d="M12 15V4M8 7.500 12 4l4 3.500"/><path d="M5 12v7h14v-7"/>'),
+  globe: svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.600 2.500 3.800 5.500 3.800 9s-1.200 6.500-3.800 9c-2.600-2.500-3.800-5.500-3.800-9S9.400 5.500 12 3z"/>'),
 };
 
 /** A small picture of a kind of place. */

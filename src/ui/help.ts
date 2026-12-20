@@ -23,6 +23,8 @@ export function helpHtml(): string {
     <li><b>Shared track</b>: lines may use the same track, but they share its room.</li>
     <li><b>Crossings</b>: where tracks cross, one train waits. A flyover fixes it.</li>
     <li><b>Mountains</b>: steep track carries railcars only, unless you build a tunnel. <b>Water</b> needs a bridge.</li>
+    <li><b>Fjords</b> (Norway) are crossed by ferry: cheap, but trains cross slowly until you build a bridge.</li>
+    <li><b>Volcanoes</b> (Java) can't be tunnelled: go round them, or run railcars over them.</li>
   </ul>
   <h4>Trains</h4>
   <ul>${TRAIN_TYPES.map((t) => `<li><b>${TRAINS[t].name}</b>: ${TRAINS[t].about}</li>`).join("")}</ul>
@@ -30,6 +32,8 @@ export function helpHtml(): string {
   <p>Travellers who wait too long on a platform are late and pull satisfaction down. Punctual arrivals push it up. If it stays at zero, the round ends. Your score is the number of travellers carried times the share that were on time.</p>
   <h4>Days and seasons</h4>
   <p>Every day has a morning and an evening rush. Each evening you pick one of three gifts. The season changes every three days: summer fills the resorts, winter the peaks.</p>
+  <h4>Networks</h4>
+  <p>On Toki you can publish a network at the end of a round or from free build, and open other players' networks from the board to look at them and build on your own copy.</p>
   <h4>Keys</h4>
   <p>Space pauses, 1 2 3 set the speed, Z undoes, F shows the whole network. Scroll or pinch to zoom.</p></div>`;
 }

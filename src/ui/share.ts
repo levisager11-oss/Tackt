@@ -41,6 +41,17 @@ export function makePoster(g: Game, dark: boolean): HTMLCanvasElement {
   return c;
 }
 
+/** A small picture of the network for Toki's list of creations (JPEG, 480x360). */
+export function makeThumb(g: Game, dark: boolean): string {
+  const c = document.createElement("canvas");
+  const r = new Renderer(c);
+  r.resize(480, 360, 1);
+  r.inset = { top: 18, bottom: 18, left: 18, right: 18 };
+  r.cam = r.fit(g);
+  r.draw(g, { dark, time: 0, selLine: -1, selSeg: -1, selStation: -1, selTrain: -1, preview: null, rings: [], focus: false, poster: true });
+  return c.toDataURL("image/jpeg", 0.82);
+}
+
 export async function sharePoster(canvas: HTMLCanvasElement, text: string): Promise<"shared" | "saved" | "none"> {
   const blob: Blob | null = await new Promise((res) => canvas.toBlob((b) => res(b), "image/png"));
   if (!blob) return "none";

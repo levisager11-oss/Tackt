@@ -52,6 +52,9 @@ export function saveProfile() {
 export function totalStars(p = getProfile()): number {
   return COUNTRIES.reduce((a, c) => a + (p.stars[c.id] ?? 0), 0);
 }
+export const MAX_STARS = COUNTRIES.length * 3;
+/** The campaign-stars list on Toki. */
+export function sendStars(p = getProfile()) { sendScore(totalStars(p), "stars"); }
 export function isOpen(id: string, p = getProfile()): boolean {
   const c = COUNTRIES.find((x) => x.id === id)!;
   return totalStars(p) >= c.needs;
@@ -93,7 +96,9 @@ export function recordDaily(score: number) {
 }
 
 // The round in progress.
-export interface SavedRun { state: State; cam?: { x: number; y: number; z: number; auto: boolean }; speed: number; day?: string }
+/** A published network a round was opened from. */
+export interface NetInfo { id: string; name: string; by: string; mine: boolean }
+export interface SavedRun { state: State; cam?: { x: number; y: number; z: number; auto: boolean }; speed: number; day?: string; net?: NetInfo }
 
 export function saveRun(run: SavedRun | null) {
   try {
