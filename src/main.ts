@@ -58,9 +58,10 @@ else {
   // Opened from a network's page on Toki: show that network.
   onCreation((id) => {
     void fetchNetwork(id).then((s) => {
-      if (typeof s === "string") { board?.notice(s); return; }
-      play?.save();
-      void start(s);
+      // Back to the board first, which asks before a round in progress is replaced.
+      if (play) { play.save(); showBoard(); }
+      if (typeof s === "string") board?.notice(s);
+      else board?.offer(s);
     });
   });
 }

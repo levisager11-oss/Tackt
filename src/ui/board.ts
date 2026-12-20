@@ -53,6 +53,9 @@ export class Board {
 
   destroy() { clearInterval(this.timer); this.root.remove(); }
 
+  /** Starts a round from outside the board (a network opened from Toki's page), asking first if one is in progress. */
+  offer(s: Start) { this.begin(s); }
+
   /** A short message in front of the board. */
   notice(text: string) { this.sheet(`<h2>Networks</h2><p class="sub">${esc(text)}</p><div class="menu"><button class="btn primary" data-m="close">All right</button></div>`); }
 
