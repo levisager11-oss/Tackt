@@ -33,8 +33,13 @@ function hash(s: string): number {
 /** Today's challenge: the same country, rule and map for everyone. */
 export function daily(day = today()): { country: Country; twist: (typeof TWISTS)[number]; seed: number } {
   const h = hash("tackt-" + day);
-  return { country: COUNTRIES[h % COUNTRIES.length], twist: TWISTS[(h >>> 8) % TWISTS.length], seed: h };
+  // The countries of 2.0 join the daily challenge from 21 December 2026, so the challenge of the
+  // day 2.0 went live stays the one everyone had already played.
+  const pool = day < DAILY_NEW_FROM ? COUNTRIES.filter((c) => !NEW_IN_2.includes(c.id)) : COUNTRIES;
+  return { country: pool[h % pool.length], twist: TWISTS[(h >>> 8) % TWISTS.length], seed: h };
 }
+const DAILY_NEW_FROM = "2026-12-21";
+const NEW_IN_2 = ["no", "jv", "ar"];
 
 export class Board {
   root = el("div", "board");
