@@ -47,7 +47,12 @@ export function makeThumb(g: Game, dark: boolean): string {
   const r = new Renderer(c);
   r.resize(480, 360, 1);
   r.inset = { top: 18, bottom: 18, left: 18, right: 18 };
-  r.cam = r.fit(g);
+  // Frame the network itself: the stations its lines call at.
+  const on = new Set(g.s.lines.flatMap((l) => l.stops));
+  let a = Infinity, b = Infinity, cc = -Infinity, d = -Infinity;
+  for (const st of g.s.stations) if (on.has(st.id)) { a = Math.min(a, st.x); b = Math.min(b, st.y); cc = Math.max(cc, st.x); d = Math.max(d, st.y); }
+  if (on.size) { const pad = 46, z = Math.min(444 / (cc - a + pad * 2), 324 / (d - b + pad * 2), 2.2); r.cam = { z, x: (a + cc) / 2, y: (b + d) / 2 }; }
+  else r.cam = r.fit(g);
   r.draw(g, { dark, time: 0, selLine: -1, selSeg: -1, selStation: -1, selTrain: -1, preview: null, rings: [], focus: false, poster: true });
   return c.toDataURL("image/jpeg", 0.82);
 }

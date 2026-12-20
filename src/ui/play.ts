@@ -827,17 +827,17 @@ export class Play {
   private fitCam() {
     if (this.g.s.mode === "guide") {
       // The guided first line shows its whole small country, below the coach's bubble where there is room for that.
-      const r = this.r, top = r.inset.top;
+      const r = this.r, top = r.inset.top, bottom = r.inset.bottom;
       const coach = this.root.querySelector(".coach")?.getBoundingClientRect().bottom ?? 0;
-      if (r.h >= 560 && coach) r.inset.top = Math.max(top, coach - this.root.getBoundingClientRect().top + 6);
-      // Frame the stations it opens, with room round them.
-      const order = this.g.c.order ?? [];
+      if (coach) r.inset.top = Math.max(top, coach - this.root.getBoundingClientRect().top + 6);
+      if (r.h < 420) r.inset.bottom = r.w < 760 ? 100 : 56;
+      // Frame the open stations, with room round them (and never closer than a small piece of the country).
       let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
-      for (const st of this.g.s.stations) if (st.open || order.includes(st.name)) { a = Math.min(a, st.x); b = Math.min(b, st.y); c = Math.max(c, st.x); d = Math.max(d, st.y); }
-      const pad = 70, iw = Math.max(80, r.w - r.inset.left - r.inset.right), ih = Math.max(80, r.h - r.inset.top - r.inset.bottom);
-      const z = Math.min(iw / (c - a + pad * 2), ih / (d - b + pad * 2), 3.2);
+      for (const st of this.g.s.stations) if (st.open) { a = Math.min(a, st.x); b = Math.min(b, st.y); c = Math.max(c, st.x); d = Math.max(d, st.y); }
+      const pad = r.h < 420 ? 34 : 60, iw = Math.max(60, r.w - r.inset.left - r.inset.right), ih = Math.max(60, r.h - r.inset.top - r.inset.bottom);
+      const z = Math.min(iw / Math.max(260, c - a + pad * 2), ih / Math.max(200, d - b + pad * 2), 3.2);
       const cam = { z, x: (a + c) / 2 - (r.inset.left - r.inset.right) / 2 / z, y: (b + d) / 2 - (r.inset.top - r.inset.bottom) / 2 / z };
-      r.inset.top = top;
+      r.inset.top = top; r.inset.bottom = bottom;
       return cam;
     }
     if (!this.o.record) return this.r.fit(this.g);
