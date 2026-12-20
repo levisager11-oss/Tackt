@@ -4,7 +4,7 @@
 export type Kind = "capital" | "city" | "town" | "village" | "resort" | "peak" | "cargo";
 export type TrainType = "regio" | "express" | "freight" | "hsr" | "railcar";
 export type Difficulty = "easy" | "normal" | "hard";
-export type Mode = "campaign" | "endless" | "daily" | "free";
+export type Mode = "campaign" | "endless" | "daily" | "free" | "guide";
 export type Season = "spring" | "summer" | "autumn" | "winter";
 export type Region = "europe" | "asia" | "americas" | "south";
 
@@ -16,6 +16,8 @@ export interface MapData {
   id: string; w: number; h: number; km: number; start: string[];
   country: number[][][]; land: number[][][]; lakes: number[][][]; mountains: number[][][];
   peaks: number[];
+  /** Volcanoes (Java): outlines and where their craters are. */
+  volcanoes?: number[][][]; vents?: number[];
   grid: { cell: number; cols: number; rows: number; data: string };
   stations: MapStation[];
 }
@@ -50,6 +52,8 @@ export interface Segment {
   opt: 0 | 1;
   double: boolean;
   tunnel: boolean;
+  /** Crosses water by ferry (slow) rather than by bridge. */
+  ferry?: boolean;
   /** What was paid for it (for refunds). */
   paidBridge: number; paidDouble: number; paidTunnel: number;
 }
@@ -81,6 +85,8 @@ export interface Stats {
   trainsPlaced: number; tunnels: number; bridges: number;
   bestDayPunctual: number;
   onlyRegio: boolean; longestLine: number; peaks: number;
+  /** Trains that crossed water by ferry. */
+  ferries: number;
 }
 
 export interface State {

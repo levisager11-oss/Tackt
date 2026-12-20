@@ -4,7 +4,8 @@ import { describe, expect, test } from "vitest";
 import { ACHIEVEMENTS } from "../src/achievements";
 import { Bot } from "../src/sim/bot";
 import { Game } from "../src/sim/game";
-import { CARDS, COUNTRIES, DAILY_DAYS, DAY, STEP, TWISTS } from "../src/sim/rules";
+import { buildNetwork, networkOf, readNetwork } from "../src/sim/network";
+import { CARDS, COUNTRIES, DAILY_DAYS, DAY, FERRY, GUIDE, GUIDE_TARGET, STEP, TWISTS } from "../src/sim/rules";
 import { loadMap, play } from "./helpers";
 
 const id = (g: Game, name: string) => g.s.stations.find((x) => x.name === name)!.id;
@@ -329,11 +330,128 @@ describe("Toki", () => {
     }
     expect(toki.achievements.length).toBeLessThanOrEqual(30);
   });
-  test("toki.json has a list for every region and the daily challenge", () => {
+  test("toki.json has a list for every region, the daily challenge and campaign stars", () => {
     const ids = toki.boards.map((b: any) => b.id).filter(Boolean);
-    expect(new Set(ids)).toEqual(new Set([...new Set(COUNTRIES.map((c) => c.region)), "daily"]));
+    expect(new Set(ids)).toEqual(new Set([...new Set(COUNTRIES.map((c) => c.region)), "daily", "stars"]));
     expect(ids.length).toBeLessThanOrEqual(10);
     // Only the daily challenge is ranked day by day on Toki ("Today").
     expect(toki.boards.filter((b: any) => b.day_list).map((b: any) => b.id)).toEqual(["daily"]);
+  });
+});
+
+describe("new in 2.0", () => {
+  const run = (g: Game, seconds: number) => { for (let t = 0; t < seconds && !g.s.over; t += STEP) { g.step(STEP); g.s.events.length = 0; } };
+
+  test("the guided first line: stations open in order, no gifts, nothing to lose, done at its target", () => {
+    const g = new Game(loadMap(GUIDE.id), undefined, { mode: "guide", difficulty: "normal", seed: 1 });
+    expect(g.c).toBe(GUIDE);
+    expect(g.s.stations.filter((x) => x.open).map((x) => x.name)).toEqual(["Luxembourg", "Mersch"]);
+    expect(g.s.stations.some((x) => x.waiting.length > 0)).toBe(true); // someone to carry at once
+    expect(g.setLine(0, [id(g, "Luxembourg"), id(g, "Mersch")]).ok).toBe(true);
+    expect(g.addTrain(0, "regio").ok).toBe(true);
+    run(g, 60);
+    expect(g.s.stations.find((x) => x.open && !["Luxembourg", "Mersch"].includes(x.name))?.name).toBe(GUIDE.order![0]);
+    run(g, 300);
+    expect(g.s.over).toBe(true); expect(g.s.won).toBe(1);
+    expect(g.s.stats.delivered).toBeGreaterThanOrEqual(GUIDE_TARGET);
+    expect(g.s.offer).toBe(null);
+    // Nobody carried: still no way to lose.
+    const idle = new Game(loadMap(GUIDE.id), undefined, { mode: "guide", difficulty: "normal", seed: 1 });
+    run(idle, 600);
+    expect(idle.s.satisfaction).toBeGreaterThan(0);
+    expect(idle.s.won).toBe(0);
+  });
+
+  test("Norway: water is crossed by a cheap, slow ferry; a bridge replaces it at its full price", () => {
+    const g = fresh("no");
+    openAll(g);
+    g.s.money = 5000;
+    const a = id(g, "Fredrikstad"), b = id(g, "Tønsberg");
+    const before = g.s.money;
+    expect(g.setLine(0, [a, b]).ok).toBe(true);
+    const seg = g.s.segments[0], path = g.paths.get(seg.id)!;
+    expect(path.water).toBeGreaterThan(0);
+    expect(seg.ferry).toBe(true);
+    const bridge = g.price("bridge", seg);
+    expect(before - g.s.money).toBeLessThan(bridge * FERRY.cost + 10);
+    expect(g.s.stats.bridges).toBe(0);
+    const slow = g.segTime("regio", seg);
+    expect(slow).toBeGreaterThan(path.len / 30 + 0.5);
+    g.addTrain(0, "regio");
+    run(g, 60);
+    expect(g.s.stats.ferries).toBeGreaterThan(0);
+    const m = g.s.money;
+    expect(g.upgrade(seg.id, "bridge").ok).toBe(true);
+    expect(m - g.s.money).toBe(bridge);
+    expect(seg.ferry).toBeFalsy();
+    expect(g.segTime("regio", seg)).toBeLessThan(slow);
+    expect(g.s.stats.bridges).toBe(1);
+  });
+
+  test("Java: no tunnel goes through a volcano, but railcars climb it", () => {
+    const g = fresh("jv");
+    openAll(g);
+    g.s.money = 9000;
+    const m = loadMap("jv");
+    expect(m.volcanoes?.length).toBeGreaterThan(0);
+    // Find a pair of stations whose track runs over a volcano.
+    let pair: [number, number] | null = null;
+    for (const a of g.s.stations) for (const b of g.s.stations) {
+      if (pair || a.id >= b.id || a.kind === "cargo" || b.kind === "cargo") continue;
+      if (g.planLine(0, [a.id, b.id]).lay?.[0].path.volcano) pair = [a.id, b.id];
+    }
+    expect(pair).not.toBe(null);
+    const [a, b] = pair!;
+    g.setLine(1, [a, b]);
+    expect(g.addTrain(1, "regio").ok).toBe(false);
+    expect(g.upgrade(g.s.segments[0].id, "tunnel").ok).toBe(false);
+    expect(g.addTrain(1, "railcar").ok).toBe(true);
+    // A line already running Regios can't be taken over a volcano by tunnel.
+    const other = g.s.stations.find((x) => x.open && x.kind !== "cargo" && x.id !== a && x.id !== b && !g.planLine(2, [a, x.id]).needTunnel)!;
+    g.setLine(2, [other.id, a]); g.addTrain(2, "regio");
+    const r = g.setLine(2, [other.id, a, b], true);
+    expect(r.ok).toBe(false); expect(r.why).toMatch(/volcano/);
+  });
+
+  test("Argentina: the autumn harvest; Norway: snow slows trains in winter", () => {
+    const ar = fresh("ar");
+    const season = (g: Game, s: string) => { for (let d = 0; d < 12; d++) { g.s.day = d; if (g.season === s) return; } };
+    season(ar, "autumn"); expect(ar.harvest).toBe(true);
+    season(ar, "spring"); expect(ar.harvest).toBe(false);
+    const no = fresh("no");
+    openAll(no);
+    no.setLine(0, [id(no, "Oslo"), id(no, "Drammen")]);
+    const seg = no.s.segments[0];
+    season(no, "summer"); const summer = no.segTime("regio", seg);
+    season(no, "winter"); expect(no.segTime("regio", seg)).toBeGreaterThan(summer);
+  });
+
+  test("a shared network opens as the same network, and nonsense in it is left out", () => {
+    const g = play("de", { seed: 3, mode: "endless" }, 12 * 60);
+    const data = networkOf(g);
+    const text = JSON.stringify(data);
+    expect(text.length).toBeLessThan(100000);
+    const copy = buildNetwork(loadMap("de"), readNetwork(text)!, 9);
+    expect(copy.s.mode).toBe("free");
+    expect(networkOf(copy).ln).toEqual(data.ln);
+    expect(networkOf(copy).seg.length).toBe(data.seg.length);
+    expect(copy.s.trains.length).toBe(data.tr.length);
+    expect(readNetwork("not json")).toBe(null);
+    expect(readNetwork(JSON.stringify({ ...data, c: "atlantis" }))).toBe(null);
+    const bad = { ...data, st: [...data.st, "Nowhere"], seg: [...data.seg, ["Nowhere", "Berlin", 0, 7]], ln: [...data.ln, [99, ["Berlin", "Nowhere"]], [0, ["Berlin", "Berlin", "Berlin"]]], tr: [...data.tr, [42, "rocket", 9]] };
+    const odd = buildNetwork(loadMap("de"), readNetwork(JSON.stringify(bad))!, 9);
+    expect(odd.s.lines.length).toBeLessThanOrEqual(8);
+    expect(odd.s.trains.length).toBe(data.tr.length);
+    for (let i = 0; i < 600; i++) { odd.step(STEP); odd.s.events.length = 0; }
+  });
+
+  test("a round saved by 1.0 still loads", () => {
+    const g = play("ch", { seed: 2 }, 300);
+    const old = JSON.parse(JSON.stringify(g.s));
+    delete old.stats.ferries;
+    const again = new Game(loadMap("ch"), old);
+    expect(again.s.stats.ferries).toBe(0);
+    for (let i = 0; i < 300; i++) again.step(STEP);
+    expect(again.s.stats.delivered).toBeGreaterThanOrEqual(g.s.stats.delivered);
   });
 });

@@ -1,7 +1,7 @@
 // Draws a round on the canvas, in the style of a network map.
 
 import type { Crossing, Game } from "../sim/game";
-import { pointAt, type Path } from "../sim/geom";
+import { groundAt, pointAt, type Path } from "../sim/geom";
 import { LINE_COLORS, TRAINS, WAGON_LEN } from "../sim/rules";
 import type { Kind, MapData, Season, Station, Train } from "../sim/types";
 
@@ -65,11 +65,11 @@ function pathOf(polys: number[][][]): Path2D {
   return p;
 }
 
-interface MapPaths { land: Path2D; country: Path2D; lakes: Path2D; mountains: Path2D }
+interface MapPaths { land: Path2D; country: Path2D; lakes: Path2D; mountains: Path2D; volcanoes: Path2D | null }
 const cache = new Map<string, MapPaths>();
 function mapPaths(m: MapData): MapPaths {
   let c = cache.get(m.id);
-  if (!c) { c = { land: pathOf(m.land), country: pathOf(m.country), lakes: pathOf(m.lakes), mountains: pathOf(m.mountains) }; cache.set(m.id, c); }
+  if (!c) { c = { land: pathOf(m.land), country: pathOf(m.country), lakes: pathOf(m.lakes), mountains: pathOf(m.mountains), volcanoes: m.volcanoes ? pathOf(m.volcanoes) : null }; cache.set(m.id, c); }
   return c;
 }
 
@@ -158,6 +158,16 @@ export class Renderer {
     return out;
   }
 
+  /** A little ferry boat lying at a crossing. */
+  private boat(p: { x: number; y: number; a: number }, col: string, lw: number, dark: boolean) {
+    const ctx = this.ctx, l = lw * 3.2, w = lw * 1.5;
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a);
+    ctx.beginPath(); ctx.moveTo(-l, -w); ctx.lineTo(l * 0.7, -w); ctx.quadraticCurveTo(l * 1.15, 0, l * 0.7, w); ctx.lineTo(-l, w); ctx.closePath();
+    ctx.fillStyle = dark ? "#d6dde6" : "#1f2a37"; ctx.fill();
+    ctx.fillStyle = col; ctx.fillRect(-l * 0.55, -w * 0.5, l * 0.9, w);
+    ctx.restore();
+  }
+
   private trace(path: Path, off: number, from = 0, to = path.len) {
     const ctx = this.ctx, { pts, at } = path;
     const n = at.length;
@@ -206,6 +216,21 @@ export class Renderer {
       for (let i = 0; i < pk.length; i += 2) { ctx.moveTo(pk[i] - 4, pk[i + 1] + 3); ctx.lineTo(pk[i], pk[i + 1] - 3.5); ctx.lineTo(pk[i] + 4, pk[i + 1] + 3); }
       ctx.stroke();
     }
+    // Volcanoes: warm slopes, and a cone with a glowing crater on each.
+    if (mp.volcanoes) {
+      ctx.fillStyle = look.dark ? "#3a2c28" : "#f2e1d0"; ctx.fill(mp.volcanoes, "evenodd");
+      const v = g.map.vents ?? [];
+      if (z > 0.3) for (let i = 0; i < v.length; i += 2) {
+        const x = v[i], y = v[i + 1];
+        ctx.beginPath(); ctx.moveTo(x - 9, y + 5); ctx.lineTo(x - 2.6, y - 5); ctx.lineTo(x + 2.6, y - 5); ctx.lineTo(x + 9, y + 5); ctx.closePath();
+        ctx.fillStyle = look.dark ? "#5b4239" : "#d9b79b"; ctx.fill();
+        ctx.strokeStyle = look.dark ? "#7a5a4c" : "#b98f70"; ctx.lineWidth = 1.1 / Math.max(z, 0.6); ctx.lineJoin = "round"; ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x - 2.4, y - 5); ctx.lineTo(x + 2.4, y - 5);
+        ctx.strokeStyle = "#e4572e"; ctx.lineWidth = 2; ctx.lineCap = "round"; ctx.stroke();
+        ctx.beginPath(); ctx.arc(x + 1.5, y - 9.5, 2.2, 0, Math.PI * 2); ctx.arc(x + 4.2, y - 12.5, 1.6, 0, Math.PI * 2);
+        ctx.fillStyle = look.dark ? "rgba(200,200,210,.25)" : "rgba(120,110,100,.22)"; ctx.fill();
+      }
+    }
     ctx.fillStyle = lake; ctx.fill(mp.lakes, "evenodd");
     this.lake = lake;
     ctx.strokeStyle = T.border; ctx.lineWidth = 1.3 / z; ctx.lineJoin = "round"; ctx.stroke(mp.country);
@@ -246,16 +271,28 @@ export class Renderer {
         const path = g.paths.get(seg.id)!;
         const o = off.get(seg.id + ":" + line.id) ?? 0;
         const steep = g.isSteep(seg);
-        // Bridges get rails either side.
+        // Bridges get rails either side; a ferry is a dashed crossing with its boat.
+        const ferry = !!seg.ferry && path.water > 0;
         for (const [a, b, kind] of path.runs) {
-          if (kind !== 1) continue;
+          if (kind !== 1 || ferry) continue;
           ctx.strokeStyle = T.ink; ctx.lineWidth = lw * (seg.double ? 2.1 : 1.75); ctx.lineCap = "butt";
           ctx.beginPath(); this.trace(path, o, a, b); ctx.stroke();
           ctx.strokeStyle = this.lake; ctx.lineWidth = lw * (seg.double ? 1.7 : 1.3);
           ctx.beginPath(); this.trace(path, o, a - 0.5, b + 0.5); ctx.stroke(); ctx.lineCap = "round";
         }
         ctx.strokeStyle = col; ctx.lineWidth = lw * (seg.double ? 1.45 : 1);
-        ctx.beginPath(); this.trace(path, o); ctx.stroke();
+        if (!ferry) { ctx.beginPath(); this.trace(path, o); ctx.stroke(); }
+        else {
+          let from = 0;
+          const water = path.runs.filter((r) => r[2] === 1);
+          ctx.beginPath();
+          for (const [a, b] of water) { this.trace(path, o, from, a); from = b; }
+          this.trace(path, o, from, path.len); ctx.stroke();
+          ctx.setLineDash([lw * 1.1, lw * 1.1]); ctx.lineWidth = lw * 0.75; ctx.beginPath();
+          for (const [a, b] of water) this.trace(path, o, a, b);
+          ctx.stroke(); ctx.setLineDash([]);
+          for (const [a, b] of water) this.boat(pointAt(path, (a + b) / 2), col, lw, look.dark);
+        }
         if (seg.double) { ctx.strokeStyle = look.dark ? "rgba(0,0,0,.55)" : "rgba(255,255,255,.85)"; ctx.lineWidth = lw * 0.3; ctx.beginPath(); this.trace(path, o, 6, path.len - 6); ctx.stroke(); }
         // Mountains: a tunnel is dotted, steep track has sleepers.
         for (const [a, b, kind] of path.runs) {
@@ -384,6 +421,11 @@ export class Renderer {
       ctx.save();
       ctx.translate(x, y); ctx.rotate(p.a);
       const hl = len / 2, hw = wide / 2;
+      if (g.segById.get(p.seg)?.ferry && groundAt(g.g, p.x, p.y) === 1) {
+        // Aboard a ferry: the hull shows under the car.
+        ctx.beginPath(); ctx.roundRect(-hl - 2.2 * k, -hw * 1.75, len + 4.4 * k, hw * 3.5, hw * 0.9);
+        ctx.fillStyle = look.dark ? "#d6dde6" : "#1f2a37"; ctx.fill();
+      }
       const nose = c === 0 ? (t.type === "hsr" ? 0.75 : t.type === "express" ? 0.45 : g.c.nose === 1 ? 0.35 : g.c.nose === 2 ? 0.08 : 0.25) : 0.12;
       const rr = Math.min(hw, hl) * 0.55;
       ctx.beginPath();

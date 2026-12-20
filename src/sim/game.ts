@@ -3,8 +3,8 @@
 
 import { crossingsOf, groundOf, makePath, nearestOn, overlap, pointAt, type Ground, type Path } from "./geom";
 import {
-  BASE, CARDS, COST, DAILY_DAYS, DAY, DAYS_PER_SEASON, DIFF, DRAW, HSR_SLOW, LINE_PRICES, MAX_LINES, SENDS, STEEP_SPEED,
-  TRAINS, WAGON_LEN, WAGON_PRICE, cardById, countryById, type Country,
+  BASE, CARDS, COST, DAILY_DAYS, DAY, DAYS_PER_SEASON, DIFF, DRAW, FERRY, GUIDE_TARGET, HSR_SLOW, LINE_PRICES, MAX_LINES, SENDS,
+  STEEP_SPEED, TRAINS, WAGON_LEN, WAGON_PRICE, cardById, countryById, type Country,
 } from "./rules";
 import {
   PASSENGER_KINDS, TRAIN_TYPES,
@@ -19,7 +19,7 @@ export interface NewGame { mode: Mode; difficulty: Difficulty; seed: number; twi
 export interface Plan extends Result {
   needTunnel?: boolean; created?: number;
   /** The new tracks, and the tracks (by station pair) that get a tunnel. */
-  lay?: { a: number; b: number; opt: 0 | 1; path: Path; bridge: number }[]; dig?: string[];
+  lay?: { a: number; b: number; opt: 0 | 1; path: Path; bridge: number; ferry: boolean }[]; dig?: string[];
 }
 
 const SEASONS: Season[] = ["spring", "summer", "autumn", "winter"];
@@ -50,7 +50,7 @@ export class Game {
     this.g = groundOf(map);
     this.c = countryById(map.id);
     if (state) this.load(state);
-    else this.s = this.fresh(opts!);
+    else { this.s = this.fresh(opts!); if (this.guide) this.seedGuide(); }
     this.rebuild();
   }
 
@@ -63,7 +63,7 @@ export class Game {
       id, name: m.name, kind: m.kind, x: m.x, y: m.y, hub: m.hub, built: false,
       open: this.map.start.includes(m.name), openedAt: -99, waiting: [], crates: 0, spawnAcc: 0,
     }));
-    let money = BASE.startMoney * d.money;
+    let money = o.mode === "guide" ? 600 : BASE.startMoney * d.money;
     if (twist === "tight-budget") money *= 0.5;
     if (twist === "rich") money *= 3;
     const unlocked = {} as Record<TrainType, boolean>;
@@ -72,25 +72,41 @@ export class Game {
     if (twist === "regio-only") { unlocked.express = unlocked.hsr = unlocked.freight = false; }
     return {
       v: SAVE_VERSION, country: c.id, mode: o.mode, difficulty: o.difficulty, seed: o.seed, twist,
-      rng: (o.seed ^ 0x9e3779b9) >>> 0, t: 0, day: 0, money: Math.round(money), satisfaction: BASE.satStart, zeroFor: 0,
+      // The guided first line starts in daylight, just before the morning rush.
+      rng: (o.seed ^ 0x9e3779b9) >>> 0, t: o.mode === "guide" ? 12 : 0, day: 0, money: Math.round(money), satisfaction: BASE.satStart, zeroFor: 0,
       over: false, won: 0, stations, segments: [], lines: [0, 1, 2].map((id) => ({ id, color: (id + c.first) % 8, stops: [] })), trains: [],
       flyovers: {}, locks: {}, ownedLines: 3, depot: { regio: 3, express: 0, freight: 0, hsr: 0, railcar: 0 }, depotWagons: 0,
       unlocked, vouchers: { double: 0, tunnel: 0, flyover: 0, hub: 0 }, perks: { patience: 0, doors: 0, signals: 0, fares: 0 },
-      offer: null, nextStationAt: BASE.firstStation, nextId: 1, returned: 0,
+      offer: null, nextStationAt: o.mode === "guide" ? 28 : BASE.firstStation, nextId: 1, returned: 0,
       stats: {
         delivered: 0, onTime: 0, late: 0, crates: 0, earned: 0, spent: 0, dayDelivered: 0, dayOnTime: 0, dayBestDelivered: 0,
-        trainsPlaced: 0, tunnels: 0, bridges: 0, bestDayPunctual: 0, onlyRegio: true, longestLine: 0, peaks: 0,
+        trainsPlaced: 0, tunnels: 0, bridges: 0, bestDayPunctual: 0, onlyRegio: true, longestLine: 0, peaks: 0, ferries: 0,
       },
       crowd: 1, events: [],
     };
   }
 
   load(state: State) {
+    // Rounds saved before 2.0 have no ferry count.
+    state.stats.ferries ??= 0;
     this.s = state;
     this.rebuild();
   }
 
+  /** The guided first line: travellers are waiting from the start, so the first train has someone to carry. */
+  private seedGuide() {
+    const s = this.s, open = s.stations.filter((x) => x.open);
+    for (const st of open) {
+      const other = open.find((x) => x !== st);
+      if (!other) continue;
+      for (let i = 0; i < (st.kind === "capital" ? 3 : 2); i++) st.waiting.push({ dest: other.kind, wait: 0, patience: this.patience() * 2, late: false, from: st.id });
+    }
+  }
+
   get free() { return this.s.mode === "free"; }
+  get guide() { return this.s.mode === "guide"; }
+  /** Autumn harvest (Argentina): busier freight yards that pay double. */
+  get harvest() { return this.c.mods.harvest && this.season === "autumn"; }
   get diff() { return DIFF[this.s.difficulty]; }
 
   private rnd(): number {
@@ -168,7 +184,15 @@ export class Game {
     const spec = TRAINS[type];
     let v = type === "hsr" && !seg.double ? HSR_SLOW : spec.speed;
     if (this.isSteep(seg)) v *= STEEP_SPEED;
+    if (!seg.tunnel && this.c.mods.winterSlow < 1 && this.season === "winter") v *= this.c.mods.winterSlow;
     return v;
+  }
+
+  /** How long a train takes over a track (a ferry crossing is slow). */
+  segTime(type: TrainType, seg: Segment): number {
+    const p = this.paths.get(seg.id)!, v = this.speedOn(type, seg);
+    if (!seg.ferry || !p.water) return p.len / v;
+    return (p.len - p.water) / v + p.water / Math.min(v, FERRY.speed);
   }
 
   isSteep(seg: Segment) { return !seg.tunnel && this.paths.get(seg.id)!.mountain > 0; }
@@ -181,7 +205,7 @@ export class Game {
     for (let n = 0; n < line.stops.length * 2 + 2; n++) {
       const nx = this.after(line, cur.i, cur.dir);
       const seg = this.segByKey.get(key(line.stops[cur.i], line.stops[nx.i]));
-      if (seg) time += this.paths.get(seg.id)!.len / this.speedOn(type, seg);
+      if (seg) time += this.segTime(type, seg);
       cur = nx;
       if (this.serves(type, line, cur.i)) break;
     }
@@ -203,7 +227,7 @@ export class Game {
         const link = (a: number, b: number, w: number) => { adj[a].push({ to: b, w }); adj[b].push({ to: a, w }); };
         let first = -1, firstAcc = 0;
         for (let i = 0; i < last; i++) {
-          if (i > 0) { const seg = this.segByKey.get(key(line.stops[i - 1], line.stops[i]))!; acc += this.paths.get(seg.id)!.len / this.speedOn(type, seg); }
+          if (i > 0) { const seg = this.segByKey.get(key(line.stops[i - 1], line.stops[i]))!; acc += this.segTime(type, seg); }
           if (!this.serves(type, line, i)) continue;
           if (prev >= 0) link(line.stops[prev], line.stops[i], acc + 2.5);
           else { first = i; firstAcc = acc; }
@@ -211,7 +235,7 @@ export class Game {
         }
         if (loop && prev >= 0 && first >= 0 && prev !== first) {
           const seg = this.segByKey.get(key(line.stops[last - 1], line.stops[last]))!;
-          link(line.stops[prev], line.stops[first], acc + this.paths.get(seg.id)!.len / this.speedOn(type, seg) + firstAcc + 2.5);
+          link(line.stops[prev], line.stops[first], acc + this.segTime(type, seg) + firstAcc + 2.5);
         }
       }
     }
@@ -266,6 +290,7 @@ export class Game {
     switch (what) {
       case "double": return Math.round(p!.len * COST.double * m.doubleCost * (1 + (p!.water + (seg!.tunnel ? p!.mountain : 0)) / p!.len * 0.6) / 5) * 5;
       case "tunnel": return Math.round(p!.mountain * COST.tunnel * m.tunnelCost / 5) * 5;
+      // Over water: a bridge, or in ferry country a ferry first and the bridge later at its full price.
       case "bridge": return Math.round(p!.water * COST.bridge * m.bridgeCost / 5) * 5;
       case "flyover": return COST.flyover;
       case "hub": return COST.hub;
@@ -287,7 +312,7 @@ export class Game {
   private pay(n: number) { if (this.free) return; this.s.money -= n; this.s.stats.spent += n; }
   private sat(d: number) {
     if (this.free) { this.s.satisfaction = 100; return; }
-    this.s.satisfaction = Math.max(0, Math.min(100, this.s.satisfaction + (d < 0 ? d * this.diff.loss : d)));
+    this.s.satisfaction = Math.max(this.guide ? 25 : 0, Math.min(100, this.s.satisfaction + (d < 0 ? d * this.diff.loss : d)));
   }
 
   // ───────────────────────── time ─────────────────────────
@@ -315,11 +340,11 @@ export class Game {
     st.dayDelivered = 0; st.dayOnTime = 0;
     s.day = day;
     this.emit({ e: "day", day });
-    if (this.season !== before) this.emit({ e: "season", season: this.season });
+    if (this.season !== before) { this.emit({ e: "season", season: this.season }); this.route(); }
     if (s.mode === "daily" && day >= DAILY_DAYS) { s.over = true; s.won = 1; this.emit({ e: "over" }); return; }
     if (!this.free && s.twist !== "regio-only")
       for (const t of TRAIN_TYPES) if (!s.unlocked[t] && day >= this.c.unlock[t]) { s.unlocked[t] = true; this.emit({ e: "unlock", type: t }); }
-    if (!this.free) s.offer = this.dealCards();
+    if (!this.free && !this.guide) s.offer = this.dealCards();
   }
 
   private dealCards(): string[] {
@@ -375,6 +400,12 @@ export class Game {
     const open = s.stations.filter((x) => x.open);
     s.nextStationAt = s.t + c.stationEvery * (0.85 + 0.3 * this.rnd()) * (1 + 0.025 * open.length);
     if (open.length >= c.maxStations) return;
+    // The guided first line opens its stations in a set order.
+    if (c.order) {
+      const st = c.order.map((n) => s.stations.find((x) => x.name === n)).find((x) => x && !x.open);
+      if (st) { st.open = true; st.openedAt = s.t; this.emit({ e: "station", station: st.id }); this.route(); }
+      return;
+    }
     const cargoOpen = open.filter((x) => x.kind === "cargo").length;
     const cargoOk = s.twist === "freight-boom" || (s.day >= c.cargoFrom && s.twist !== "regio-only");
     const pool = s.stations.filter((x) => !x.open && (x.kind !== "cargo" || (cargoOk && cargoOpen < 1 + Math.floor(open.length / 7))) && (x.kind !== "peak" || s.t > DAY * 0.6));
@@ -435,7 +466,7 @@ export class Game {
     for (const st of s.stations) {
       if (!st.open) continue;
       if (st.kind === "cargo") {
-        if (st.crates < 14) st.spawnAcc += dt * 0.055 * (1 + 0.04 * s.day);
+        if (st.crates < 14) st.spawnAcc += dt * 0.055 * (1 + 0.04 * s.day) * (this.harvest ? 2 : 1);
         if (st.spawnAcc >= 1) { st.spawnAcc -= 1; st.crates++; }
         continue;
       }
@@ -478,6 +509,10 @@ export class Game {
   private judge(dt: number) {
     const s = this.s;
     if (this.free) return;
+    if (this.guide) {
+      if (s.won < 1 && s.stats.delivered >= GUIDE_TARGET) { s.won = 1; this.emit({ e: "star", n: 1 }); s.over = true; this.emit({ e: "over" }); }
+      return;
+    }
     if (s.satisfaction <= 0) {
       s.zeroFor += dt;
       if (s.zeroFor >= BASE.zeroGrace) { s.over = true; this.emit({ e: "over" }); }
@@ -543,6 +578,13 @@ export class Game {
       const nextI = line.stops.indexOf(t.to);
       const stops = nextI < 0 || this.serves(t.type, line, nextI);
       let v = Math.min(vmax, t.speed + 30 * dt);
+      // On a ferry the train rolls aboard and crosses slowly.
+      if (seg.ferry) for (const [a, b, k] of path.runs) {
+        if (k !== 1) continue;
+        const [w0, w1] = t.from === seg.a ? [a, b] : [path.len - b, path.len - a];
+        if (t.pos >= w0 - 2 && t.pos <= w1) v = Math.min(v, FERRY.speed);
+        else if (t.pos < w0) v = Math.min(v, Math.sqrt(2 * 34 * (w0 - 2 - t.pos)) + FERRY.speed);
+      }
       const left = path.len - t.pos;
       if (stops) v = Math.min(v, Math.sqrt(2 * 34 * Math.max(0, left)) + 7);
       let limit = path.len;
@@ -604,6 +646,7 @@ export class Game {
   private arrive(t: Train, line: Line) {
     const s = this.s;
     for (const k of Object.keys(s.locks)) if (s.locks[k] === t.id) delete s.locks[k];
+    if (this.segById.get(t.seg)?.ferry) s.stats.ferries++;
     const i = line.stops.indexOf(t.to);
     if (i < 0) { this.strand(t); return; }
     // On a loop the first stop is also the last: keep going round.
@@ -636,7 +679,7 @@ export class Game {
       if (t.crates && this.takesCrates(st)) {
         const o = s.stations[t.crateFrom] ?? st;
         const far = Math.hypot(o.x - st.x, o.y - st.y);
-        const pay = Math.round(t.crates * (BASE.crate + far * 0.03) * this.c.mods.freightPay * (s.twist === "freight-boom" ? 2 : 1));
+        const pay = Math.round(t.crates * (BASE.crate + far * 0.03) * this.c.mods.freightPay * (s.twist === "freight-boom" ? 2 : 1) * (this.harvest ? 2 : 1));
         this.gain(pay); s.stats.crates += t.crates; moved += t.crates; t.crates = 0;
         this.emit({ e: "cargo", station: st.id, pay });
       }
@@ -753,14 +796,16 @@ export class Game {
         const A = s.stations[a], B = s.stations[b];
         const opt = this.chooseOpt(a, b, lay);
         path = makePath(this.g, A.x, A.y, B.x, B.y, opt);
-        const bridge = path.water > 0 && !this.free ? round5(path.water * COST.bridge * m.bridgeCost) : 0;
-        lay.push({ a, b, opt, path, bridge });
+        const ferry = path.water > 0 && m.ferries;
+        const bridge = path.water > 0 && !this.free ? round5(path.water * COST.bridge * m.bridgeCost * (ferry ? FERRY.cost : 1)) : 0;
+        lay.push({ a, b, opt, path, bridge, ferry });
         cost += bridge;
       }
       if (path.mountain > 0 && !isTunnel && heavy && !dig.includes(k)) {
         needTunnel = true;
         if (tunnel) {
           if (s.twist === "no-tunnels") return { ok: false, why: "No tunnels today.", needTunnel };
+          if (path.volcano > 0) return { ok: false, why: "No tunnel goes through a volcano. Go round it, or run mountain railcars.", needTunnel };
           dig.push(k);
           if (this.free) continue;
           if (vouchers > 0) vouchers--;
@@ -779,9 +824,10 @@ export class Game {
     const s = this.s, line = s.lines[lineId];
     for (const n of plan.lay!) {
       const seg: Segment = { id: s.nextId++, a: n.a, b: n.b, opt: n.opt, double: false, tunnel: false, paidBridge: n.bridge, paidDouble: 0, paidTunnel: 0 };
+      if (n.ferry) seg.ferry = true;
       s.segments.push(seg);
       this.paths.set(seg.id, n.path); this.segByKey.set(key(n.a, n.b), seg); this.segById.set(seg.id, seg);
-      if (n.path.water > 0) { this.pay(n.bridge); s.stats.bridges++; }
+      if (n.path.water > 0) { this.pay(n.bridge); if (!n.ferry) s.stats.bridges++; }
     }
     for (const k of plan.dig!) this.buyTunnel(this.segByKey.get(k)!);
     line.stops = stops.slice();
@@ -957,7 +1003,7 @@ export class Game {
     return { ok: true };
   }
 
-  upgrade(segId: number, what: "double" | "tunnel"): Result {
+  upgrade(segId: number, what: "double" | "tunnel" | "bridge"): Result {
     const s = this.s, seg = this.segById.get(segId);
     if (!seg) return { ok: false };
     if (what === "double") {
@@ -972,8 +1018,18 @@ export class Game {
       this.route();
       return { ok: true, cost };
     }
+    if (what === "bridge") {
+      // A ferry replaced by a bridge: trains cross at full speed.
+      if (!seg.ferry) return { ok: false };
+      const cost = this.price("bridge", seg);
+      if (cost > s.money) return { ok: false, why: `Not enough money (needs ${cost}).` };
+      this.pay(cost); seg.paidBridge += cost; delete seg.ferry; s.stats.bridges++;
+      this.route();
+      return { ok: true, cost };
+    }
     if (seg.tunnel || this.paths.get(seg.id)!.mountain <= 0) return { ok: false };
     if (s.twist === "no-tunnels") return { ok: false, why: "No tunnels today." };
+    if (this.paths.get(seg.id)!.volcano > 0) return { ok: false, why: "No tunnel goes through a volcano." };
     const cost = s.vouchers.tunnel > 0 ? 0 : this.price("tunnel", seg);
     if (cost > s.money) return { ok: false, why: `Not enough money (needs ${cost}).` };
     this.buyTunnel(seg);

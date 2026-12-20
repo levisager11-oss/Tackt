@@ -1,34 +1,44 @@
 {
   "title": "Tackt",
   "slug": "tackt",
-  "description": "Draw railway lines across twelve real countries, keep the trains moving and get travellers there on time. Single track, crossings, mountains and rush hours will test your network.",
-  "description_de": "Zieh Bahnlinien durch zwölf echte Länder, halt die Züge in Bewegung und bring die Fahrgäste pünktlich ans Ziel. Eingleisige Strecken, Kreuzungen, Berge und Stosszeiten fordern dein Netz heraus.",
+  "description": "Draw railway lines across fifteen real countries, keep the trains moving and get travellers there on time. Fjords, volcanoes, mountains and rush hours test your network, and you can share it with everyone.",
+  "description_de": "Zieh Bahnlinien durch fünfzehn echte Länder, halt die Züge in Bewegung und bring die Fahrgäste pünktlich ans Ziel. Fjorde, Vulkane, Berge und Stosszeiten fordern dein Netz heraus, und du kannst es mit allen teilen.",
   "controls": "Drag from station to station to draw a line, or tap a line's dot and then the stations. Tap a line for trains, wagons and track. Space pauses.",
   "category": "strategy",
   "engine": "TypeScript",
-  "version": "1.0",
-  "update_title": "Tackt opens",
+  "version": "2.0",
+  "update_title": "Fjords, volcanoes and your first line",
   "notes": [
-    "Twelve countries, each with its own rule",
-    "Campaign, endless rounds, a daily challenge and free build",
-    "Five kinds of train, from the Regio to high-speed",
-    "Music that comes from your own network"
+    "New here? A guided first line in Luxembourg shows you everything in about two minutes, then takes you on to Switzerland.",
+    "Three new countries: Norway, where trains cross the fjords by ferry; Java, where volcanoes block the way; and Argentina, with its autumn harvest trains.",
+    "Publish your network on Toki, and open other players' networks to look at them and build on your own copy.",
+    "Your first star in Switzerland comes sooner now.",
+    "Four new achievements, and a new high-score list for campaign stars."
   ],
   "cover_image": "toki/cover.png",
   "screenshots": [
     "toki/shot-1.png",
     "toki/shot-2.png",
     "toki/shot-3.png",
-    "toki/shot-4.png"
+    "toki/shot-4.png",
+    "toki/shot-5.png"
   ],
   "score_order": "high",
   "score_format": "points",
   "folder": "dist",
+  "creations": true,
   "boards": [
     {
       "id": "",
       "name": "All countries",
       "name_de": "Alle Länder"
+    },
+    {
+      "id": "stars",
+      "name": "Campaign stars",
+      "name_de": "Kampagnen-Sterne",
+      "score_order": "high",
+      "score_format": "points"
     },
     {
       "id": "europe",
@@ -68,6 +78,14 @@
     }
   ],
   "achievements": [
+    {
+      "id": "all-aboard",
+      "name": "All aboard",
+      "name_de": "Alle einsteigen",
+      "description": "Finish the guided first line in Luxembourg.",
+      "description_de": "Schliess die geführte erste Linie in Luxemburg ab.",
+      "icon": "🚂"
+    },
     {
       "id": "first-departure",
       "name": "First departure",
@@ -275,6 +293,30 @@
       "description": "Finish 25 rounds.",
       "description_de": "Beende 25 Runden.",
       "icon": "☕"
+    },
+    {
+      "id": "ferry-tale",
+      "name": "Ferry tale",
+      "name_de": "Fährmann",
+      "description": "Take trains across the water by ferry 50 times in one round.",
+      "description_de": "Bring in einer Runde 50-mal Züge per Fähre übers Wasser.",
+      "icon": "⛴️"
+    },
+    {
+      "id": "far-and-wide",
+      "name": "Far and wide",
+      "name_de": "Weit und breit",
+      "description": "Earn a star in Norway, Java and Argentina.",
+      "description_de": "Hol in Norwegen, Java und Argentinien einen Stern.",
+      "icon": "🗺️"
+    },
+    {
+      "id": "on-the-map",
+      "name": "On the map",
+      "name_de": "Auf der Karte",
+      "description": "Publish one of your networks on Toki.",
+      "description_de": "Veröffentliche eines deiner Netze auf Toki.",
+      "icon": "📌"
     }
   ]
 }
