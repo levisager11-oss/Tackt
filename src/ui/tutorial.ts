@@ -16,7 +16,7 @@ const TIPS: Record<string, string> = {
   sat: "Red rings mark stations with late travellers. Send more trains, hang on wagons, or double the track where trains queue.",
   cross: "Where two tracks cross, only one train passes at a time. Tap the little diamond to build a <b>flyover</b>.",
   ferry: "Water here is crossed by <b>ferry</b>: cheap to build, but trains cross slowly. Tap the crossing to build a <b>bridge</b> instead.",
-  volcano: "The red cones are <b>volcanoes</b>. No tunnel goes through one: lay track around it, or run <b>mountain railcars</b> over it.",
+  volcano: "The cones on the map are <b>volcanoes</b>. No tunnel goes through one: lay track around it, or run <b>mountain railcars</b> over it.",
   harvest: "<b>Harvest time</b>: in autumn the freight yards fill twice as fast and every crate pays double.",
 };
 

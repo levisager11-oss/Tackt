@@ -668,7 +668,7 @@ export class Play {
         h += `<button class="btn" data-act="addtrain" data-type="${type}"${fit.ok ? "" : " disabled"}><span>${TRAINS[type].name}<small>${TRAINS[type].about}</small></span><span class="price">${price}</span></button>`;
       }
       h += `</div>`;
-      if (g.lineSteep(line)) h += `<p style="margin-top:6px">This line has steep track: only mountain railcars can run on it. Tap the steep part to build a tunnel for other trains.</p>`;
+      if (g.lineSteep(line)) h += `<p style="margin-top:6px">This line has steep track: only mountain railcars can run on it. ${(g.lineSegs.get(line.id) ?? []).some((x) => g.isSteep(x) && g.paths.get(x.id)!.volcano > 0) ? "No tunnel goes through a volcano: for other trains, lay the line round it." : "Tap the steep part to build a tunnel for other trains."}</p>`;
       const locked = TRAIN_TYPES.filter((t) => !s.unlocked[t] && s.twist !== "regio-only");
       if (locked.length && !g.free) h += `<p style="margin-top:6px">Still to come: ${locked.map((t) => `${TRAINS[t].name} (day ${g.c.unlock[t] + 1})`).join(", ")}.</p>`;
       h += `<div class="lab">Stops</div><div class="stops">`;
@@ -935,7 +935,7 @@ export class Play {
     if (this.tut.wantsIntro()) { this.tut.start(); return; }
     if (this.net) {
       const net = this.net;
-      this.openModal(`<h2>${esc(net.name)}</h2><p class="sub">A network by ${esc(net.by)} in ${esc(g.c.name)}.</p>
+      this.openModal(`<h2>${esc(net.name)}</h2><p class="sub">A network by ${esc(net.by)} in ${g.c.id === "nl" || g.c.id === "us" ? "the " : ""}${esc(g.c.name)}.</p>
         <div class="rule"><b>Your own copy</b>Look around, change anything you like and publish your version. Free build: no money, no losing.</div>
         <div class="menu"><button class="btn primary" data-m="go">Start</button>${net.mine ? "" : `<button class="btn" data-m="report">Report this network</button>`}<button class="btn ghost" data-m="back">Back to the board</button></div>`, (act) => {
         if (act === "back") this.o.onExit();
