@@ -23,7 +23,7 @@ export function groundOf(map: MapData): Ground {
   return g;
 }
 
-/** 0 land, 1 water, 2 mountain. */
+/** 0 land, 1 water, 2 mountain, 3 volcano (steep like a mountain, but no tunnel goes through). */
 export function groundAt(g: Ground, x: number, y: number): number {
   const q = Math.floor(x / g.cell), r = Math.floor(y / g.cell);
   if (q < 0 || r < 0 || q >= g.cols || r >= g.rows) return 0;
@@ -38,6 +38,8 @@ export interface Path {
   len: number;
   water: number;
   mountain: number;
+  /** How much of the steep part is volcano. */
+  volcano: number;
   /** Stretches [from, to, kind] of water (1) and mountain (2) along the path. */
   runs: [number, number, number][];
 }
@@ -75,20 +77,23 @@ export function makePath(g: Ground, ax: number, ay: number, bx: number, by: numb
     len += Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]);
     at.push(len);
   }
-  const path: Path = { pts, at, len, water: 0, mountain: 0, runs: [] };
+  const path: Path = { pts, at, len, water: 0, mountain: 0, volcano: 0, runs: [] };
   // What it runs over. Short stretches (a river mouth, a foothill) don't count.
   const STEPS = Math.max(2, Math.ceil(len / 2));
-  let kind = 0, from = 0;
+  let kind = 0, from = 0, hot = 0;
   const close = (to: number) => {
     const l = to - from;
     if (kind === 1 && l >= 9) { path.water += l; path.runs.push([from, to, 1]); }
-    if (kind === 2 && l >= 7) { path.mountain += l; path.runs.push([from, to, 2]); }
+    if (kind === 2 && l >= 7) { path.mountain += l; path.volcano += hot; path.runs.push([from, to, 2]); }
+    hot = 0;
   };
   for (let s = 0; s <= STEPS; s++) {
     const d = (s / STEPS) * len;
     const p = pointAt(path, d);
-    const k = d < 9 || d > len - 9 ? 0 : groundAt(g, p.x, p.y);
+    const raw = d < 9 || d > len - 9 ? 0 : groundAt(g, p.x, p.y);
+    const k = raw === 3 ? 2 : raw;
     if (k !== kind) { close(d); kind = k; from = d; }
+    if (raw === 3) hot += len / STEPS;
   }
   close(len);
   return path;

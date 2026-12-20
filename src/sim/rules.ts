@@ -1,4 +1,4 @@
-// All the numbers of the game in one place: trains, prices, difficulty, and the twelve countries.
+// All the numbers of the game in one place: trains, prices, difficulty, the countries and the guided first line.
 
 import type { Difficulty, Kind, Region, TrainType } from "./types";
 
@@ -27,6 +27,8 @@ export const MAX_LINES = 8;
 export const COST = { double: 1.15, tunnel: 2.3, bridge: 2.2, flyover: 150, hub: 240, refund: 0.5 };
 export const HSR_SLOW = 34; // high-speed trains on single track
 export const STEEP_SPEED = 0.8;
+/** Where water is crossed by ferry (Norway): a share of a bridge's price, and the speed on board. */
+export const FERRY = { cost: 0.3, speed: 8 };
 
 export const LINE_COLORS = ["#e4002b", "#0072ce", "#00a651", "#f59e0b", "#8e44ad", "#00a9b5", "#ec4899", "#7a5230"];
 export const LINE_NAMES = ["Red", "Blue", "Green", "Amber", "Purple", "Teal", "Pink", "Brown"];
@@ -68,10 +70,17 @@ export interface Mods {
   doubleCost: number; tunnelCost: number; bridgeCost: number; hsrPrice: number;
   rush: number; capacity: number; capitalPull: number; resortSummer: number;
   transferFresh: boolean; distanceFare: boolean; freightPriority: boolean;
+  /** Water is crossed by ferry instead of a bridge. */
+  ferries: boolean;
+  /** Train speed in winter outside tunnels (snow). */
+  winterSlow: number;
+  /** Autumn harvest: freight yards fill twice as fast and crates pay double. */
+  harvest: boolean;
 }
 const MODS: Mods = {
   patience: 1, spawn: 1, fare: 1, freightPay: 1, doubleCost: 1, tunnelCost: 1, bridgeCost: 1, hsrPrice: 1,
   rush: 1, capacity: 1, capitalPull: 0, resortSummer: 1, transferFresh: false, distanceFare: false, freightPriority: false,
+  ferries: false, winterSlow: 1, harvest: false,
 };
 
 export interface Country {
@@ -96,6 +105,8 @@ export interface Country {
   paper: string; sea: string; first: number; band: "light" | "dark";
   /** The notes its network plays (semitones above the root). */
   scale: number[]; root: number;
+  /** Guided first line only: the order the stations open in. */
+  order?: string[];
 }
 
 function c(o: Omit<Country, "mods"> & { mods?: Partial<Mods> }): Country {
@@ -111,7 +122,7 @@ export const COUNTRIES: Country[] = [
     ruleText: "Travellers who change trains start waiting afresh.",
     mods: { transferFresh: true },
     unlock: { regio: 0, railcar: 1, express: 2, freight: 3, hsr: 6 }, cargoFrom: 3,
-    maxStations: 20, stationEvery: 46, target: [250, 550, 950], south: false, needs: 0, accent: "#e4002b", nose: 0,
+    maxStations: 20, stationEvery: 46, target: [150, 450, 900], south: false, needs: 0, accent: "#e4002b", nose: 0,
     paper: "#fffdfb", sea: "#e3ecf3", first: 0, band: "light",
     scale: MAJOR_PENTA, root: 57,
   }),
@@ -179,6 +190,15 @@ export const COUNTRIES: Country[] = [
     scale: MAJOR_PENTA, root: 50,
   }),
   c({
+    id: "no", name: "Norway", region: "europe", rule: "Fjords and ferries",
+    ruleText: "Fjords are crossed by ferry: cheap, but slow. A bridge costs more. Tunnels are cheaper, and snow slows trains in winter.",
+    mods: { ferries: true, tunnelCost: 0.55, winterSlow: 0.8 },
+    unlock: { regio: 0, railcar: 0, express: 1, freight: 2, hsr: 5 }, cargoFrom: 2,
+    maxStations: 28, stationEvery: 41, target: [340, 760, 1350], south: false, needs: 13, accent: "#ba0c2f", nose: 1,
+    paper: "#fbfcfe", sea: "#d8e6f1", first: 1, band: "dark",
+    scale: [0, 2, 3, 5, 7, 9], root: 50,
+  }),
+  c({
     id: "au", name: "Australia", region: "south", rule: "Tyranny of distance",
     ruleText: "Everything is far apart. Travellers pack 50% more patience.",
     mods: { patience: 1.5, spawn: 1.1 },
@@ -195,6 +215,15 @@ export const COUNTRIES: Country[] = [
     maxStations: 30, stationEvery: 38, target: [520, 1150, 2000], south: false, needs: 16, accent: "#ec4899", nose: 0,
     paper: "#fff7ee", sea: "#dbecee", first: 4, band: "light",
     scale: [0, 1, 4, 5, 7, 8], root: 50,
+  }),
+  c({
+    id: "jv", name: "Java", region: "asia", rule: "Ring of fire",
+    ruleText: "Volcanoes can't be tunnelled: go round them, or climb by railcar. Crowded cities send 30% more travellers.",
+    mods: { spawn: 1.3 },
+    unlock: { regio: 0, express: 0, railcar: 0, freight: 1, hsr: 4 }, cargoFrom: 1,
+    maxStations: 30, stationEvery: 37, target: [520, 1150, 2050], south: true, needs: 17, accent: "#e4002b", nose: 0,
+    paper: "#fbfdf3", sea: "#d4eaec", first: 0, band: "light",
+    scale: [0, 1, 3, 7, 8], root: 52,
   }),
   c({
     id: "br", name: "Brazil", region: "americas", rule: "Long hauls",
@@ -214,9 +243,36 @@ export const COUNTRIES: Country[] = [
     paper: "#fbfbfe", sea: "#dfe7f2", first: 1, band: "dark",
     scale: MINOR_PENTA, root: 48,
   }),
+  c({
+    id: "ar", name: "Argentina", region: "americas", rule: "Harvest trains",
+    ruleText: "Every autumn the grain harvest fills the freight yards and crates pay double. Many travellers head for Buenos Aires.",
+    mods: { harvest: true, capitalPull: 0.2, patience: 1.15 },
+    unlock: { regio: 0, express: 0, railcar: 1, freight: 0, hsr: 3 }, cargoFrom: 0,
+    maxStations: 32, stationEvery: 37, target: [480, 1100, 2000], south: true, needs: 22, accent: "#74acdf", nose: 2,
+    paper: "#fffaf0", sea: "#d9e9f3", first: 1, band: "light",
+    scale: [0, 2, 3, 5, 7, 8, 11], root: 50,
+  }),
 ];
 
-export const countryById = (id: string): Country => COUNTRIES.find((x) => x.id === id) ?? COUNTRIES[0];
+/** The countries the game opened with (the "all twelve" achievements count these). */
+export const FIRST_TWELVE = ["ch", "nl", "it", "gb", "fr", "de", "jp", "za", "au", "in", "br", "us"];
+/** Countries added in 2.0. */
+export const NEW_LANDS = ["no", "jv", "ar"];
+
+/** The guided first line: a small country, a short goal, nothing to lose. */
+export const GUIDE = c({
+  id: "lu", name: "Luxembourg", region: "europe", rule: "Your first line",
+  ruleText: "A small country to learn the ropes in. Nothing can go wrong here.",
+  mods: { spawn: 3, patience: 1.8 },
+  unlock: { regio: 0, express: 99, railcar: 99, freight: 99, hsr: 99 }, cargoFrom: 99,
+  maxStations: 5, stationEvery: 30, target: [30, 30, 30], south: false, needs: 0, accent: "#00a1de", nose: 0,
+  paper: "#fffdf8", sea: "#e2ebf2", first: 0, band: "light",
+  scale: MAJOR_PENTA, root: 57,
+  order: ["Esch", "Ettelbruck", "Remich"],
+});
+export const GUIDE_TARGET = 30;
+
+export const countryById = (id: string): Country => (id === GUIDE.id ? GUIDE : COUNTRIES.find((x) => x.id === id) ?? COUNTRIES[0]);
 export const REGION_NAME: Record<Region, string> = { europe: "Europe", asia: "Asia", americas: "The Americas", south: "Southern lines" };
 
 /** The cards offered at the end of a day. */

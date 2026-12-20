@@ -155,11 +155,15 @@ async function main() {
     // The country itself: only the parts inside the box (no far-away territories).
     const feat = feature(topoC, topoC.objects.countries).features.find((f) => String(f.id) === c.iso);
     if (!feat) throw new Error("no outline for " + c.id);
-    const mine = polysOf(feat.geometry).filter((poly) => {
-      const b = ringBox(poly[0]);
-      const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
-      return cx >= w && cx <= e && cy >= s && cy <= n;
-    });
+    const bboxRing = [[w, s], [e, s], [e, n], [w, n], [w, s]];
+    // `clip`: only the part of the country inside the box (southern Norway); otherwise the whole of every part that lies in it.
+    const mine = c.clip
+      ? pc.intersection(polysOf(feat.geometry), [bboxRing])
+      : polysOf(feat.geometry).filter((poly) => {
+        const b = ringBox(poly[0]);
+        const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+        return cx >= w && cx <= e && cy >= s && cy <= n;
+      });
     let country = mine.map(projPoly);
 
     // The view: the country plus a margin, scaled so the longer side is SIZE.
@@ -203,6 +207,23 @@ async function main() {
     for (const ring of c.lakes ?? []) lakeLL.push([smooth(ring)]);
     let lakes = clip(lakeLL.map((poly) => mapPoly(projPoly(poly)))).filter((poly) => area(poly[0]) >= 18);
     if (lakes.length > 1) lakes = pc.union(lakes);
+    // Fjords: a chain of circles along each one, cut to the land (the sea is water already).
+    if (c.fjords?.length) {
+      let fj = [];
+      for (const [line, r] of c.fjords) {
+        const pts = line.map(P);
+        for (let i = 0; i + 1 < pts.length; i++) {
+          const [ax, ay] = pts[i], [bx, by] = pts[i + 1];
+          const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / (r * 0.6)));
+          for (let t = 0; t <= steps; t++) {
+            const one = [circle(ax + ((bx - ax) * t) / steps, ay + ((by - ay) * t) / steps, r, 14)];
+            fj = fj.length ? pc.union(fj, one) : one;
+          }
+        }
+      }
+      fj = pc.intersection(fj, land);
+      lakes = lakes.length ? pc.union(lakes, fj) : fj;
+    }
 
     // Mountains: named ranges from Natural Earth plus the hand-drawn ones, cut to the land.
     const mtLL = [];
@@ -218,6 +239,19 @@ async function main() {
     }
     if (mountains.length) mountains = pc.intersection(mountains, land);
     if (mountains.length && lakes.length) mountains = pc.difference(mountains, lakes);
+
+    // Volcanoes: steep like mountains, but no tunnel goes through them.
+    let volcanoes = [];
+    const vents = [];
+    for (const [lon, lat, rkm] of c.volcanoes ?? []) {
+      const [x, y] = P([lon, lat]);
+      // Drawn a little larger than life, so they matter on a map of the whole island.
+      const one = blob(x, y, (rkm * 1.4 * k) / 6371, Math.round(x * 13 + y));
+      volcanoes = volcanoes.length ? pc.union(volcanoes, one) : one;
+      vents.push(Math.round(x), Math.round(y));
+    }
+    if (volcanoes.length) volcanoes = pc.intersection(volcanoes, land);
+    if (volcanoes.length && lakes.length) volcanoes = pc.difference(volcanoes, lakes);
 
     // Places.
     const stations = [];
@@ -246,7 +280,7 @@ async function main() {
         }
     for (const st of stations) { st.x = Math.round(st.x * 2) / 2; st.y = Math.round(st.y * 2) / 2; }
     // Flat ground around towns that sit in a range, and a bit of range around peaks that sit outside one.
-    const inMt = (st) => mountains.some((poly) => inPoly(st.x, st.y, poly));
+    const inMt = (st) => mountains.some((poly) => inPoly(st.x, st.y, poly)) || volcanoes.some((poly) => inPoly(st.x, st.y, poly));
     for (const st of stations) {
       if (st.kind !== "peak" && mountains.length && (inMt(st) || (c.carve ?? []).includes(st.name))) mountains = pc.difference(mountains, [blob(st.x, st.y, 31, st.x * 7 + st.y)]);
     }
@@ -266,7 +300,7 @@ async function main() {
     // The ground grid: 0 land, 1 water, 2 mountain.
     const CELL = 4, cols = Math.ceil(W / CELL), rows = Math.ceil(H / CELL);
     const withBox = (polys) => polys.map((poly) => ({ poly, b: ringBox(poly[0]) }));
-    const landB = withBox(land), lakeB = withBox(lakes), mtB = withBox(mountains);
+    const landB = withBox(land), lakeB = withBox(lakes), mtB = withBox(mountains), vB = withBox(volcanoes);
     const hit = (list, x, y) => list.some(({ poly, b }) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && inPoly(x, y, poly));
     let grid = "";
     let run = -1, count = 0;
@@ -274,17 +308,17 @@ async function main() {
     for (let r = 0; r < rows; r++)
       for (let q = 0; q < cols; q++) {
         const x = (q + 0.5) * CELL, y = (r + 0.5) * CELL;
-        let v = !hit(landB, x, y) || hit(lakeB, x, y) ? 1 : hit(mtB, x, y) ? 2 : 0;
+        let v = !hit(landB, x, y) || hit(lakeB, x, y) ? 1 : hit(vB, x, y) ? 3 : hit(mtB, x, y) ? 2 : 0;
         if (v === 1 && stations.some((st) => Math.abs(st.x - x) < 11 && Math.abs(st.y - y) < 11 && Math.hypot(st.x - x, st.y - y) < 11)) v = 0;
         if (v === run) count++;
         else { flush(); run = v; count = 1; }
       }
     flush();
-    const ground = (x, y) => (!hit(landB, x, y) || hit(lakeB, x, y) ? 1 : hit(mtB, x, y) ? 2 : 0);
+    const ground = (x, y) => (!hit(landB, x, y) || hit(lakeB, x, y) ? 1 : hit(vB, x, y) ? 3 : hit(mtB, x, y) ? 2 : 0);
     for (const st of stations) {
       const g = ground(st.x, st.y);
-      if (g === 2 && st.kind !== "peak") report.push(`${c.id}: ${st.name} (${st.kind}) is in the mountains`);
-      if (g !== 2 && st.kind === "peak") report.push(`${c.id}: peak ${st.name} is not in the mountains`);
+      if (g >= 2 && st.kind !== "peak") report.push(`${c.id}: ${st.name} (${st.kind}) is in the mountains`);
+      if (g < 2 && st.kind === "peak") report.push(`${c.id}: peak ${st.name} is not in the mountains`);
     }
 
     // Little peak marks to draw on the ranges.
@@ -292,7 +326,7 @@ async function main() {
     const rnd = rng(c.iso * 7 + 1);
     for (let i = 0; i < 6000 && peaks.length < 260; i++) {
       const x = rnd() * W, y = rnd() * H;
-      if (!hit(mtB, x, y)) continue;
+      if (!hit(mtB, x, y) || hit(vB, x, y)) continue;
       if (peaks.some((p, j) => j % 2 === 0 && Math.hypot(p - x, peaks[j + 1] - y) < 15)) continue;
       if (stations.some((st) => Math.hypot(st.x - x, st.y - y) < 14)) continue;
       peaks.push(Math.round(x), Math.round(y));
@@ -305,6 +339,7 @@ async function main() {
       lakes: packPolys(lakes, 0.7, 14),
       mountains: packPolys(mountains, 2.2, 60),
       peaks,
+      ...(volcanoes.length ? { volcanoes: packPolys(volcanoes, 1.2, 20), vents } : {}),
       grid: { cell: CELL, cols, rows, data: grid },
       stations,
     };

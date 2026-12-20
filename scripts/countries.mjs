@@ -324,4 +324,118 @@ export const COUNTRIES = [
       ["Corpus Christi Port", "G", "", -97.4, 27.8], ["Pittsburgh Works", "G", "", -79.99, 40.44], ["Gillette Mine", "G", "", -105.5, 44.29],
     ],
   },
+  // The guided first line: a small, flat country to learn the ropes in. Not on the board as a country of its own.
+  {
+    id: "lu", iso: "442", cc: "LU", bbox: [5.7, 49.4, 6.55, 50.2], detail: "10m",
+    ranges: [], mountains: [],
+    start: ["Luxembourg", "Mersch"],
+    places: [
+      ["Luxembourg", "C", "*", 6.13, 49.611], ["Mersch", "V", "", 6.106, 49.749], ["Esch", "T", "", 5.981, 49.496, "Esch-sur-Alzette"],
+      ["Ettelbruck", "V", "", 6.104, 49.847], ["Remich", "R", "", 6.367, 49.545], ["Echternach", "R", "", 6.421, 49.812],
+      ["Diekirch", "V", "", 6.16, 49.868], ["Wiltz", "V", "", 5.932, 49.966], ["Clervaux", "V", "", 6.03, 50.055],
+      ["Grevenmacher", "V", "", 6.44, 49.68], ["Differdange", "V", "", 5.89, 49.524], ["Redange", "V", "", 5.89, 49.765],
+    ],
+  },
+  {
+    // Southern Norway, where the fjords and nearly everyone are. Fjords are widened so tracks have to cross them.
+    id: "no", iso: "578", cc: "NO", bbox: [4.4, 57.85, 12.9, 64.25], detail: "10m", clip: true,
+    ranges: ["Hardanger-vidda"],
+    mountains: [
+      // Jotunheimen
+      [[7.6, 61.75], [8.4, 61.88], [8.95, 61.62], [8.65, 61.35], [7.9, 61.3], [7.45, 61.5]],
+      // Dovrefjell and Rondane
+      [[9.0, 62.42], [9.95, 62.47], [10.25, 62.1], [10.05, 61.72], [9.5, 61.68], [9.05, 62.0]],
+      // Hallingskarvet and the mountains the Bergen line climbs
+      [[6.9, 60.97], [7.9, 60.98], [8.65, 60.72], [8.45, 60.43], [7.4, 60.43], [6.75, 60.62]],
+      // Setesdalsheiene
+      [[6.6, 59.62], [7.45, 59.72], [7.65, 59.2], [7.25, 58.88], [6.72, 59.08]],
+      // Trollheimen
+      [[8.55, 62.92], [9.4, 62.97], [9.55, 62.66], [8.95, 62.55], [8.45, 62.72]],
+      // Sunnmøre Alps
+      [[6.3, 62.36], [7.0, 62.42], [7.35, 62.22], [6.85, 62.04], [6.3, 62.15]],
+      // Femundsmarka and the Røros hills
+      [[11.0, 62.95], [11.9, 62.9], [12.2, 62.4], [11.7, 62.05], [11.1, 62.2]],
+    ],
+    // [lon, lat] along the middle of each fjord, from the sea inwards; the last number is its half-width in map units.
+    fjords: [
+      [[[4.85, 61.06], [5.4, 61.1], [5.9, 61.14], [6.4, 61.12], [6.75, 61.17], [7.1, 61.2], [7.35, 61.3], [7.5, 61.42]], 5.5], // Sognefjord
+      [[[7.0, 61.16], [7.08, 61.02], [7.1, 60.92]], 4.5], // Aurlandsfjord
+      [[[5.25, 59.82], [5.7, 60.03], [6.1, 60.24], [6.45, 60.38], [6.7, 60.43]], 5.5], // Hardangerfjord
+      [[[6.55, 60.36], [6.56, 60.22], [6.55, 60.11]], 4.5], // Sørfjord
+      [[[5.1, 59.23], [5.5, 59.2], [5.9, 59.24], [6.2, 59.36]], 6], // Boknafjord
+      [[[5.05, 61.9], [5.6, 61.88], [6.1, 61.9], [6.6, 61.85], [6.85, 61.82]], 5], // Nordfjord
+      [[[5.95, 62.42], [6.4, 62.31], [6.8, 62.2], [7.12, 62.12]], 5], // Storfjord
+      [[[6.55, 62.86], [7.0, 62.73], [7.4, 62.63], [7.68, 62.57]], 5], // Romsdalsfjord
+      [[[9.55, 63.63], [10.0, 63.52], [10.45, 63.52], [10.85, 63.62], [11.2, 63.83], [11.42, 63.97]], 6], // Trondheimsfjord
+      [[[10.55, 58.95], [10.58, 59.3], [10.6, 59.6], [10.65, 59.82]], 6.5], // Oslofjord
+    ],
+    start: ["Oslo", "Drammen", "Hamar"],
+    places: [
+      ["Oslo", "C", "*", 10.75, 59.913], ["Bergen", "Y", "*", 5.324, 60.393], ["Trondheim", "Y", "*", 10.395, 63.43],
+      ["Stavanger", "Y", "*", 5.733, 58.97], ["Kristiansand", "T", "*", 7.995, 58.147], ["Drammen", "T", "", 10.204, 59.744],
+      ["Fredrikstad", "T", "", 10.934, 59.218], ["Tønsberg", "V", "", 10.408, 59.267], ["Hamar", "V", "", 11.068, 60.795],
+      ["Lillehammer", "R", "", 10.466, 61.115], ["Ålesund", "T", "", 6.15, 62.472], ["Molde", "V", "", 7.16, 62.737],
+      ["Kristiansund", "V", "", 7.728, 63.11], ["Haugesund", "V", "", 5.268, 59.413], ["Arendal", "V", "", 8.772, 58.461],
+      ["Skien", "V", "", 9.61, 59.21], ["Kongsberg", "V", "", 9.65, 59.668], ["Hønefoss", "V", "", 10.26, 60.168],
+      ["Gol", "V", "", 8.94, 60.7], ["Voss", "R", "", 6.417, 60.629], ["Geilo", "P", "", 8.206, 60.534],
+      ["Finse", "P", "", 7.503, 60.602], ["Flåm", "R", "", 7.113, 60.863], ["Geiranger", "R", "", 7.206, 62.101],
+      ["Odda", "V", "", 6.546, 60.069], ["Røros", "V", "", 11.385, 62.574], ["Dombås", "P", "", 9.124, 62.074],
+      ["Oppdal", "P", "", 9.69, 62.594], ["Otta", "V", "", 9.536, 61.772], ["Elverum", "V", "", 11.563, 60.881],
+      ["Førde", "V", "", 5.853, 61.452], ["Sogndal", "V", "", 7.1, 61.229], ["Steinkjer", "V", "", 11.495, 64.014],
+      ["Egersund", "V", "", 6.0, 58.452], ["Mandal", "R", "", 7.461, 58.029],
+      ["Mongstad Port", "G", "", 5.03, 60.81], ["Sunndal Works", "G", "", 8.56, 62.676], ["Årdal Works", "G", "", 7.7, 61.237],
+      ["Sauda Works", "G", "", 6.354, 59.649],
+    ],
+  },
+  {
+    // Java (with Madura and Bali): a long, crowded island along a chain of volcanoes.
+    id: "jv", iso: "360", cc: "ID", bbox: [105.0, -8.95, 115.8, -5.8],
+    ranges: [], mountains: [],
+    // [lon, lat, radius in km]: volcanoes can't be tunnelled.
+    volcanoes: [
+      [107.0, -6.8, 14], [107.58, -6.74, 9], [107.75, -7.25, 13], [108.4, -6.89, 11], [109.21, -7.24, 12],
+      [109.98, -7.3, 17], [110.44, -7.5, 14], [111.19, -7.63, 13], [111.76, -7.81, 11], [112.58, -7.73, 11],
+      [112.95, -8.02, 16], [113.57, -7.95, 11], [114.13, -8.1, 13], [115.51, -8.34, 11],
+    ],
+    start: ["Jakarta", "Bogor", "Bandung"],
+    places: [
+      ["Jakarta", "C", "*", 106.845, -6.208], ["Surabaya", "Y", "*", 112.751, -7.25], ["Bandung", "Y", "*", 107.607, -6.915],
+      ["Semarang", "Y", "*", 110.42, -6.967], ["Yogyakarta", "T", "*", 110.365, -7.797], ["Malang", "T", "", 112.633, -7.98],
+      ["Surakarta", "T", "", 110.822, -7.567], ["Bogor", "T", "", 106.79, -6.595], ["Cirebon", "T", "", 108.553, -6.706],
+      ["Sukabumi", "V", "", 106.927, -6.918], ["Tasikmalaya", "V", "", 108.22, -7.327], ["Purwokerto", "V", "", 109.239, -7.424],
+      ["Tegal", "V", "", 109.14, -6.869], ["Pekalongan", "V", "", 109.675, -6.889], ["Madiun", "V", "", 111.523, -7.63],
+      ["Kediri", "V", "", 112.011, -7.817], ["Jember", "V", "", 113.7, -8.172], ["Probolinggo", "V", "", 113.216, -7.754],
+      ["Banyuwangi", "V", "", 114.369, -8.219], ["Pamekasan", "V", "", 113.479, -7.158], ["Kudus", "V", "", 110.84, -6.805],
+      ["Pangandaran", "R", "", 108.653, -7.684], ["Pelabuhanratu", "R", "", 106.54, -6.987], ["Pacitan", "R", "", 111.1, -8.195],
+      ["Denpasar", "R", "", 115.216, -8.65], ["Bromo", "P", "", 112.953, -7.942], ["Dieng", "P", "", 109.906, -7.207],
+      ["Papandayan", "P", "", 107.73, -7.32], ["Lawu", "P", "", 111.19, -7.63],
+      ["Cilegon Works", "G", "", 106.02, -6.0], ["Cilacap Port", "G", "", 109.01, -7.727], ["Tuban Works", "G", "", 111.9, -6.85],
+    ],
+  },
+  {
+    // Argentina: long distances across pampas and desert, the Andes along the west.
+    id: "ar", iso: "032", cc: "AR", bbox: [-73.6, -55.1, -53.6, -21.8],
+    ranges: ["ANDES", "CORDILLERA ORIENTAL"],
+    mountains: [
+      // Sierras de Córdoba
+      [[-65.0, -30.6], [-64.55, -30.75], [-64.45, -31.6], [-64.6, -32.6], [-64.95, -32.7], [-65.1, -31.7]],
+    ],
+    carve: ["Mendoza", "San Juan", "Salta", "Tucumán"],
+    start: ["Buenos Aires", "Rosario", "Mar del Plata"],
+    places: [
+      ["Buenos Aires", "C", "*", -58.38, -34.6], ["Córdoba", "Y", "*", -64.18, -31.42], ["Rosario", "Y", "*", -60.64, -32.95],
+      ["Mendoza", "Y", "*", -68.83, -32.89], ["Tucumán", "T", "*", -65.22, -26.82], ["Mar del Plata", "R", "", -57.55, -38.0],
+      ["Salta", "T", "", -65.41, -24.79], ["Santa Fe", "T", "", -60.7, -31.63], ["Bahía Blanca", "T", "", -62.27, -38.72],
+      ["Neuquén", "T", "", -68.06, -38.95], ["San Juan", "V", "", -68.54, -31.54], ["Corrientes", "V", "", -58.83, -27.47],
+      ["Posadas", "V", "", -55.9, -27.37], ["Iguazú", "R", "", -54.57, -25.6], ["Santiago del Estero", "V", "", -64.26, -27.79],
+      ["San Luis", "V", "", -66.34, -33.3], ["Río Cuarto", "V", "", -64.35, -33.12], ["Santa Rosa", "V", "", -64.29, -36.62],
+      ["Viedma", "V", "", -63.0, -40.81], ["Puerto Madryn", "R", "", -65.04, -42.77], ["Comodoro Rivadavia", "T", "", -67.48, -45.86],
+      ["Río Gallegos", "V", "", -69.22, -51.62], ["Ushuaia", "R", "", -68.3, -54.8], ["Bariloche", "P", "", -71.31, -41.13],
+      ["El Calafate", "P", "", -72.27, -50.34], ["Las Leñas", "P", "", -70.08, -35.15], ["Humahuaca", "P", "", -65.35, -23.2],
+      ["Esquel", "V", "", -71.31, -42.91], ["Formosa", "V", "", -58.18, -26.18], ["La Rioja", "V", "", -66.85, -29.41],
+      ["Catamarca", "V", "", -65.78, -28.47], ["Tandil", "V", "", -59.13, -37.32], ["Junín", "V", "", -60.96, -34.59],
+      ["Vaca Muerta Field", "G", "", -68.93, -37.39], ["Quequén Port", "G", "", -58.7, -38.57],
+      ["Venado Tuerto Yard", "G", "", -61.97, -33.75], ["Sierra Grande Mine", "G", "", -65.36, -41.61],
+    ],
+  },
 ];
