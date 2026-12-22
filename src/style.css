@@ -320,6 +320,10 @@ svg { display: block; }
   .toast { font-size: 12px; line-height: 1.25; padding: 6px 10px 6px 8px; }
   .toast::before { margin-top: 3px; }
   .toast:not(:last-child) { display: none; }
+  /* While stations are tapped into a line, the hint sits over the top bar: above the bottom bars it covered the very
+     stations to tap. */
+  .mode { top: calc(8px + var(--st)); bottom: auto; left: calc(54px + var(--sl)); right: calc(8px + var(--sr)); transform: none; width: auto; max-width: none; min-height: 40px; padding: 4px 6px 4px 12px; border-radius: 10px; font-size: 12px; line-height: 1.25; white-space: normal; }
+  .mode button { flex: none; margin-left: auto; }
 }
 @media (max-height: 480px) and (max-width: 360px) {
   /* Two networks a row, so their names can be read. */
