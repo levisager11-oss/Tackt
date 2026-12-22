@@ -117,8 +117,13 @@ export class Board {
     this.modal?.remove();
     const m = el("div", "modal");
     m.innerHTML = `<div class="sheet">${html}</div>`;
+    // Some sheets appear by themselves (a network loaded, a network opened from Toki's page): a tap that began before
+    // the sheet was there is not meant for it. Keyboard clicks have no press and always count.
+    let pressed = false;
+    m.addEventListener("pointerdown", () => { pressed = true; });
     m.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (!pressed && e.detail) return;
       const b = (e.target as HTMLElement).closest("[data-m]") as HTMLElement | null;
       if (e.target === m || b?.dataset.m === "close") { m.remove(); this.modal = null; return; }
       if (b && onClick) onClick(b.dataset.m!);
