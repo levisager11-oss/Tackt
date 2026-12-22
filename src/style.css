@@ -115,8 +115,9 @@ svg { display: block; }
 
 /* the coach */
 .coach { position: absolute; left: 50%; transform: translateX(-50%); top: calc(58px + var(--st)); width: min(440px, calc(100% - 16px)); background: var(--ink); color: var(--paper); border-radius: 12px; padding: 12px 14px; box-shadow: var(--shadow); font-size: 14px; line-height: 1.4; z-index: 6; }
+.coach { display: flex; flex-direction: column; }
 .coach b { color: #ffd166; font-weight: 800; }
-.coach .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+.coach .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; order: 1; }
 .coach .acts button { font-weight: 800; font-size: 13px; padding: 6px 12px; border-radius: 8px; background: rgba(127, 127, 127, .28); }
 .coach .acts button.go { background: var(--paper); color: var(--ink); }
 
@@ -289,6 +290,40 @@ svg { display: block; }
 }
 @media (max-width: 380px) {
   .brow .d { font-size: 15px; }
+}
+/* The narrowest phones: a long destination ("United States") takes two lines rather than being cut, and so does the
+   hint while stations are tapped into a line (its Done button ran off the screen). */
+@media (max-width: 340px) {
+  .brow .d { white-space: normal; }
+  .mode { white-space: normal; width: max-content; line-height: 1.25; }
+  .mode button { flex: none; }
+}
+
+/* Toki's small box on a phone (about 390x291, 320x291 on the narrowest phones). */
+@media (max-height: 480px) and (max-width: 560px) {
+  /* The board scrolls as a whole: under the header, the guide's start and the tabs, the countries had no room left. */
+  .board { overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+  .board > * { flex-shrink: 0; }
+  .board .rows { flex: none; overflow: visible; }
+  .board .rowhead { top: calc(-10px - var(--st)); }
+  .board .modal { position: fixed; }
+  /* A line's or a station's sheet runs along the bottom, under the top bar, as on a phone held upright
+     (at the side it covered all of the map, and at 320 px it ran off the screen). */
+  .panel { left: calc(8px + var(--sl)); right: calc(8px + var(--sr)); width: auto; top: auto; bottom: calc(8px + var(--sb)); max-height: min(62%, calc(100% - 64px)); }
+  /* The coach would cover the sheet's top: it waits until the sheet is closed. */
+  .play.has-panel .coach { visibility: hidden; }
+  /* The coach's buttons sit beside its text, so the map keeps more of its strip. */
+  .coach { display: block; }
+  .coach .acts { float: right; margin: 0 0 2px 10px; }
+  /* Announcements show over the top bar (one at a time), not over the map's strip. */
+  .toasts, .play:has(.coach) .toasts { top: calc(4px + var(--st)); left: calc(52px + var(--sl)); right: calc(4px + var(--sr)); padding: 0; }
+  .toast { font-size: 12px; line-height: 1.25; padding: 6px 10px 6px 8px; }
+  .toast::before { margin-top: 3px; }
+  .toast:not(:last-child) { display: none; }
+}
+@media (max-height: 480px) and (max-width: 360px) {
+  /* Two networks a row, so their names can be read. */
+  .nets { grid-template-columns: 1fr 1fr; }
 }
 
 /* Recording mode: nothing but the map is filmed, but keep the page free of interface too. */

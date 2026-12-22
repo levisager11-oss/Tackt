@@ -833,7 +833,8 @@ export class Play {
       const r = this.r, top = r.inset.top, bottom = r.inset.bottom;
       const coach = this.root.querySelector(".coach")?.getBoundingClientRect().bottom ?? 0;
       if (coach) r.inset.top = Math.max(top, coach - this.root.getBoundingClientRect().top + 6);
-      if (r.h < 420) r.inset.bottom = r.w < 760 ? 100 : 56;
+      // In Toki's small box the bars take the bottom 100 px: keep the stations a finger's width above them.
+      if (r.h < 420) r.inset.bottom = r.w < 760 ? (r.w <= 560 ? 114 : 100) : 56;
       // Frame the open stations, with room round them (and never closer than a small piece of the country).
       let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
       for (const st of this.g.s.stations) if (st.open) { a = Math.min(a, st.x); b = Math.min(b, st.y); c = Math.max(c, st.x); d = Math.max(d, st.y); }
