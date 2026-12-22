@@ -6,14 +6,11 @@
   "controls": "Drag from station to station to draw a line, or tap a line's dot and then the stations. Tap a line for trains, wagons and track. Space pauses.",
   "category": "strategy",
   "engine": "TypeScript",
-  "version": "2.0",
-  "update_title": "Fjords, volcanoes and your first line",
+  "version": "2.0.1",
+  "update_title": "Fits Toki's small window",
   "notes": [
-    "New here? A guided first line in Luxembourg shows you everything in about two minutes, then takes you on to Switzerland.",
-    "Three new countries: Norway, where trains cross the fjords by ferry; Java, where volcanoes block the way; and Argentina, with its autumn harvest trains.",
-    "Publish your network on Toki, and open other players' networks to look at them and build on your own copy.",
-    "Your first star in Switzerland comes sooner now.",
-    "Four new achievements, and a new high-score list for campaign stars."
+    "Tackt now fits Toki's small window on phones: the list of countries scrolls, and the sheets for lines and stations no longer cover the whole map or run off the screen.",
+    "One tap on the map no longer also presses a button on the sheet that opens under your finger (a station tap could buy a hub), and the evening gifts can't be picked by accident while you tap the speed buttons."
   ],
   "cover_image": "toki/cover.png",
   "screenshots": [
