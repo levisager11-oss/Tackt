@@ -327,6 +327,9 @@ export class Play {
       this.zoomAt(e.clientX - rect.left, e.clientY - rect.top, Math.exp(-e.deltaY * 0.0016));
     }, { passive: false });
     c.addEventListener("contextmenu", (e) => e.preventDefault());
+    // A tap on the map acts on finger-up (and may open a sheet there). Without this, the browser's own click for the
+    // same tap arrives a moment later on whatever opened under the finger: a station tap also bought a hub.
+    c.addEventListener("touchend", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
   }
 
   private zoomAt(px: number, py: number, f: number) {
@@ -830,7 +833,8 @@ export class Play {
       const r = this.r, top = r.inset.top, bottom = r.inset.bottom;
       const coach = this.root.querySelector(".coach")?.getBoundingClientRect().bottom ?? 0;
       if (coach) r.inset.top = Math.max(top, coach - this.root.getBoundingClientRect().top + 6);
-      if (r.h < 420) r.inset.bottom = r.w < 760 ? 100 : 56;
+      // In Toki's small box the bars take the bottom 100 px: keep the stations a finger's width above them.
+      if (r.h < 420) r.inset.bottom = r.w < 760 ? (r.w <= 560 ? 114 : 100) : 56;
       // Frame the open stations, with room round them (and never closer than a small piece of the country).
       let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
       for (const st of this.g.s.stations) if (st.open) { a = Math.min(a, st.x); b = Math.min(b, st.y); c = Math.max(c, st.x); d = Math.max(d, st.y); }
@@ -917,8 +921,13 @@ export class Play {
     this.modal?.remove();
     const m = el("div", "modal");
     m.innerHTML = `<div class="sheet">${html}</div>`;
+    // A tap that began before the sheet was there (the gifts or the end of a round can appear under a finger that is on a
+    // button) is not meant for it. Keyboard clicks have no press and always count.
+    let pressed = false;
+    m.addEventListener("pointerdown", () => { pressed = true; });
     m.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (!pressed && e.detail) return;
       const b = (e.target as HTMLElement).closest("[data-m]") as HTMLElement | null;
       if (b) { sound.wake(); sound.ui("tap"); onClick(b.dataset.m!, b); }
     });

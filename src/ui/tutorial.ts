@@ -124,7 +124,8 @@ export class Tutorial {
 
   private bubble(html: string, go: string, skip: string) {
     if (!this.box) { this.box = el("div", "coach"); this.p.root.append(this.box); this.box.addEventListener("click", (e) => this.click(e)); }
-    this.box.innerHTML = `<div>${html}</div>${go || skip ? `<div class="acts">${skip ? `<button data-c="skip">${skip}</button>` : ""}${go ? `<button class="go" data-c="go">${go}</button>` : ""}</div>` : ""}`;
+    // The buttons come first so that in Toki's small box they can sit beside the text (style.css); elsewhere they show below it.
+    this.box.innerHTML = `${go || skip ? `<div class="acts">${skip ? `<button data-c="skip">${skip}</button>` : ""}${go ? `<button class="go" data-c="go">${go}</button>` : ""}</div>` : ""}<div class="say">${html}</div>`;
   }
 
   private click(e: Event) {
@@ -159,7 +160,7 @@ export class Tutorial {
       const st = this.steps[this.step];
       // The last step of the guide points at the faster speed until it is used.
       if (st.pulse) this.p.pulse(st.pulse, !(st.live && this.p.speed >= 2));
-      if (st.live) { const t = st.live(); if (t !== this.liveText && this.box) { this.liveText = t; const d = this.box.firstElementChild as HTMLElement | null; if (d) d.innerHTML = t; } }
+      if (st.live) { const t = st.live(); if (t !== this.liveText && this.box) { this.liveText = t; const d = this.box.querySelector(".say") as HTMLElement | null; if (d) d.innerHTML = t; } }
       if (st.done?.()) this.next();
       return;
     }
